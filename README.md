@@ -3,7 +3,7 @@
 [![CI](https://github.com/Mike-Animal-Counseling/agent-focus/actions/workflows/ci.yml/badge.svg)](https://github.com/Mike-Animal-Counseling/agent-focus/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Mike-Animal-Counseling/agent-focus)](https://github.com/Mike-Animal-Counseling/agent-focus/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.27.2%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/Mike-Animal-Counseling/agent-focus)
 
 **Draw a break while your coding agent works.**
@@ -61,7 +61,7 @@ The relax browser runs in a dedicated Chrome profile (`%LOCALAPPDATA%\AgentFocus
 
 - **Windows 10/11**
 - **[Codex CLI](https://developers.openai.com/codex)** installed and logged in (the VSCode Codex extension also works — it shares `~/.codex/config.toml`)
-- **[Go](https://go.dev/dl/) 1.27.2+** (only to build from source)
+- **[Go](https://go.dev/dl/) 1.27.5+** (only to build from source)
 - **Google Chrome** (for the relax window; falls back to the default browser if Chrome isn't found)
 
 ---

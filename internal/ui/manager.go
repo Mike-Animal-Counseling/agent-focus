@@ -13,6 +13,7 @@ type Manager struct {
 
 // uiRequest is one unit of work for the UI goroutine.
 type uiRequest struct {
+	cancel    <-chan struct{}
 	approval  *ApprovalRequest // non-nil -> show approval dialog
 	resp      chan Decision    // approval result delivered here
 	countdown int              // >0 -> show countdown for this many seconds
@@ -38,7 +39,7 @@ func (m *Manager) Run(stop <-chan struct{}) {
 				d := showApprovalDialog(*r.approval)
 				r.resp <- d
 			case r.countdown > 0:
-				showCountdown(r.countdown)
+				showCountdown(r.countdown, r.cancel)
 				close(r.done)
 			}
 		}
@@ -56,9 +57,9 @@ func (m *Manager) RequestApproval(req ApprovalRequest) Decision {
 
 // Countdown shows the "completing, jumping back in N seconds" window and blocks
 // until it finishes. Safe to call from any goroutine.
-func (m *Manager) Countdown(seconds int) {
+func (m *Manager) Countdown(seconds int, cancel <-chan struct{}) {
 	done := make(chan struct{})
-	m.reqs <- uiRequest{countdown: seconds, done: done}
+	m.reqs <- uiRequest{countdown: seconds, done: done, cancel: cancel}
 	<-done
 }
 

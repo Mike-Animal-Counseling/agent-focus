@@ -11,6 +11,8 @@ import (
 
 // Config holds user-configurable settings for agentfocus.
 type Config struct {
+	DeckEnabled bool   `json:"deckEnabled"`
+	IDETitle    string `json:"ideTitle"`
 	// CodexPath is the absolute path to the codex executable used to spawn
 	// `codex app-server`. Empty means "resolve from PATH".
 	CodexPath string `json:"codexPath"`
@@ -42,7 +44,7 @@ type Config struct {
 // Default returns the default configuration.
 func Default() Config {
 	return Config{
-		CodexPath:         "",
+		DeckEnabled: true, IDETitle: "Visual Studio Code", CodexPath: "",
 		FakeEventInterval: Duration(5 * time.Second),
 		AutoApprove:       false,
 		RelaxEnabled:      true,

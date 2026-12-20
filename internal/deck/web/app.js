@@ -1,0 +1,282 @@
+const $ = id => document.getElementById(id)
+const types = {
+  beat:['声音','#fff299','#ff9f46'],
+  play:['街机','#d5c7ff','#8872ff'],
+  snap:['取景','#b4ffe7','#4ed5bd'],
+  dice:['运气','#ffd1ec','#ff7491']
+}
+const deck = [
+ ['beat',30,'口袋电音','点下四个音符，给正在写代码的 Agent 编一段开场曲。'],
+ ['play',30,'闪电手速','追着亮起的按键点，看你能连中多少次。点错会断连！'],
+ ['snap',30,'同色搜寻','环顾四周，找三样和相机机身同色的东西。'],
+ ['dice',30,'六点猎手','掷出尽可能多的六点。今天手气怎么样？'],
+ ['beat',60,'倒带旋律','先随手弹四个音，再试试倒过来弹一遍。'],
+ ['play',60,'左右开弓','左右手轮流击中亮起的按键，挑战连续命中 20 次。'],
+ ['snap',60,'人脸侦探','找一张藏在插座、杯子或背包上的「脸」，给它起个名字。'],
+ ['dice',60,'双数派对','每次掷出双数就得一分，试着拿到 10 分。'],
+ ['beat',120,'四音作曲','用四个音编一段循环，第二遍只改最后一个音。'],
+ ['snap',180,'桌面大片','选一个桌面小物，用手机从平视、俯视和贴近桌面的角度各拍一张。'],
+ ['play',120,'零失误局','只点亮起的键，稳住节奏，看看最长连击能到多少。'],
+ ['dice',300,'骰子漫画','掷三次骰子，分别决定角色的眼睛、手和脚的数量。把它画出来。']
+]
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+const toy=$('toy'), card=$('card'), primary=$('primary'), stage=$('stage'), game=$('game')
+let limit=300, previous=-1, current=-1, busy=false, timer, end, context, art='beat'
+let collected=new Set(), muted=false, summary=''
+try {
+ muted=localStorage.getItem('af-muted')==='1'
+ collected=new Set(JSON.parse(localStorage.getItem('af-collection')||'[]').filter(i=>Number.isInteger(i)&&deck[i]))
+} catch {}
+function updateSound(){
+ $('sound').textContent=muted?'音效关':'音效开'
+ $('sound').setAttribute('aria-pressed',!muted)
+}
+updateSound()
+$('sound').onclick=()=>{
+ muted=!muted
+ updateSound()
+ try{localStorage.setItem('af-muted',muted?'1':'0')}catch{}
+ tone(660)
+}
+$('collection').onclick=()=>{
+ if(busy)return
+ const shelf=$('shelf')
+ shelf.replaceChildren()
+ $('albumHelp').textContent=timer?'活动计时中，完成后可从卡册再玩。':collected.size?'选一张已收集的卡，就能再玩一次。':'抽过的卡会点亮，之后可以随时重玩。'
+ deck.forEach(([key,seconds,title],i)=>{
+  const slot=document.createElement('button')
+  const unlocked=collected.has(i)
+  slot.disabled=!unlocked||!!timer
+  slot.classList.toggle('locked',!unlocked)
+  const icon=document.createElement('img')
+  icon.alt=''
+  icon.src=key+'.png'
+  const meta=document.createElement('small')
+  meta.textContent=unlocked?(seconds<60?seconds+' 秒':seconds/60+' 分钟'):'#'+String(i+1).padStart(2,'0')
+  slot.append(icon,unlocked?title:'未解锁',meta)
+  slot.onclick=()=>{$('album').close();draw(i)}
+  shelf.append(slot)
+ })
+ $('album').showModal()
+}
+$('close').onclick=()=>$('album').close()
+function updateCount(){
+ $('collection').textContent='已收集 '+collected.size+' / '+deck.length
+}
+updateCount()
+const frames={}
+function loadFrames(key){
+ if(frames[key]) return
+ frames[key]=Array.from({length:21},(_,i)=>{
+   const im=new Image()
+   im.src=key+i+'.webp'
+   return im
+ })
+}
+if(!reduced) loadFrames(art)
+function tilt(x,y){
+ if(reduced) return
+ stage.style.setProperty('--x',-y*11+'deg')
+ stage.style.setProperty('--y',x*18+'deg')
+ stage.style.setProperty('--shine',50-x*55+'%')
+ const frame=frames[art]?.[Math.round(10+x*10)]
+ if(frame?.naturalWidth && toy.src!==frame.src) toy.src=frame.src
+}
+let startX,drag=false
+stage.onpointerdown=e=>{startX=e.clientX;drag=false}
+stage.onpointermove=e=>{
+ if(e.buttons && Math.abs(startX-e.clientX)>7)drag=true
+ const r=stage.getBoundingClientRect()
+ const clamp=v=>Math.max(-1,Math.min(1,v))
+ tilt(clamp(((e.clientX-r.left)/r.width-.5)*3.6),clamp(((e.clientY-r.top)/r.height-.5)*2))
+}
+stage.onpointerleave=()=>tilt(0,0)
+function tone(freq,d=.22){
+ if(muted)return
+ try{
+  context ||= new AudioContext()
+  if(context.state==='suspended')context.resume()
+  const o=context.createOscillator(), g=context.createGain(), t=context.currentTime
+  o.frequency.value=freq
+  g.gain.setValueAtTime(.001,t)
+  g.gain.exponentialRampToValueAtTime(.14,t+.012)
+  g.gain.exponentialRampToValueAtTime(.001,t+d)
+  o.connect(g).connect(context.destination)
+  o.start(t);o.stop(t+d)
+ }catch{}
+}
+function display(key,title,duration,num){
+ art=key
+ if(!reduced)loadFrames(key)
+ toy.src=key+'.png'
+ const [type,a,b]=types[key]
+ card.style.setProperty('--a',a)
+ card.style.setProperty('--b',b)
+ $('label').textContent=title
+ $('duration').textContent=duration
+ $('type').textContent=num?type:'AgentFocus'
+ $('num').textContent='✦  '+(num?String(num).padStart(2,'0'):'?')
+}
+function clearGame(){
+ $('remaining').hidden=true
+ card.removeAttribute('aria-disabled')
+ clearInterval(timer)
+ timer=null
+ game.hidden=true
+ game.replaceChildren()
+}
+function reset(){
+ if(busy)return
+ clearGame()
+ current=-1
+ $('reset').hidden=true
+ document.body.classList.remove('selected')
+ $('headline').innerHTML='等代码，<br><em>抽张卡。</em>'
+ $('copy').textContent='挑个空档，随机抽一个小游戏或灵感挑战。'
+ $('limits').hidden=false
+ $('again').hidden=true
+  $('hint').textContent='移动鼠标旋转模型 · 点击卡片翻牌'
+ primary.textContent='随机抽一张'
+ card.setAttribute('aria-label','随机抽一张')
+ display('beat','神秘休息卡','? 秒',0)
+}
+$('limits').onclick=e=>{
+ if(!e.target.dataset.n || busy)return
+ limit=+e.target.dataset.n
+ for(const b of $('limits').children)b.setAttribute('aria-pressed',b===e.target)
+}
+function draw(choice){
+ if(busy)return
+ busy=true
+ clearGame()
+ const pool=deck.map((_,i)=>i).filter(i=>i!==previous && deck[i][1]<=limit)
+ const next=Number.isInteger(choice)?choice:pool[Math.floor(Math.random()*pool.length)]
+ tone(392)
+ if(!reduced)card.animate([
+  {transform:'translateZ(10px)'},
+  {transform:'translateZ(95px) rotateY(90deg) rotateZ(-10deg)',offset:.4},
+  {transform:'translateZ(95px) rotateY(-90deg) rotateZ(-10deg)',offset:.401},
+  {transform:'translateZ(34px) rotateY(8deg)',offset:.8},
+  {transform:'translateZ(10px)'}
+ ],{duration:750})
+ setTimeout(()=>{
+  previous=current=next
+  const [key,seconds,title,desc]=deck[next]
+  collected.add(next)
+  try{localStorage.setItem('af-collection',JSON.stringify([...collected]))}catch{}
+  updateCount()
+  display(key,title,'约 '+(seconds<60?seconds+' 秒':seconds/60+' 分钟'),next+1)
+  document.body.classList.add('selected')
+  $('headline').textContent=title
+  $('copy').textContent=desc
+  $('limits').hidden=true
+  $('reset').hidden=false
+  $('again').hidden=false
+  $('again').textContent='换一张'
+  primary.textContent='开始活动'
+  card.setAttribute('aria-label','开始活动')
+  $('hint').textContent='移动鼠标旋转模型 · 点击卡片开始'
+  tone(784,.45)
+ },reduced?0:300)
+ setTimeout(()=>busy=false,reduced?1:750)
+}
+function finish(){
+ clearGame()
+ $('headline').textContent='休息完成！'
+ $('copy').textContent=summary||'这张卡已收入收藏。还有时间的话，再来一局。'
+ primary.textContent='再玩一次'
+ card.setAttribute('aria-label','再玩一次')
+ $('hint').textContent='点击卡片再玩一次'
+ tone(880,.55)
+}
+function begin(){
+ if(busy)return
+ if(current<0)return draw()
+ if(timer)return finish()
+ const [key,seconds,title,desc]=deck[current]
+ summary=''
+ $('remaining').hidden=false
+ $('remaining').max=seconds
+ $('copy').textContent=desc
+ primary.textContent='完成活动'
+ card.setAttribute('aria-label',title+'，活动进行中')
+ card.setAttribute('aria-disabled','true')
+ $('hint').textContent=key==='play'||key==='beat'?'键盘 1 – 4 也能玩':'移动鼠标旋转模型'
+ end=Date.now()+seconds*1000
+ function tick(){
+  const left=Math.ceil((end-Date.now())/1000)
+  if(left<=0)return finish()
+  $('remaining').value=left
+  $('headline').textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0')
+ }
+ tick()
+ timer=setInterval(tick,200)
+ game.hidden=key==='snap'
+ function control(text,click){
+  const b=document.createElement('button')
+  b.textContent=text
+  b.onclick=click
+  game.append(b)
+  return b
+ }
+ if(key==='beat'){
+  let notes=0
+  ;['Do','Mi','Sol','La'].forEach((note,i)=>control(note,()=>{
+   tone([261.63,329.63,392,440][i],.6)
+   summary='你弹了 '+(++notes)+' 个音。再试一段新旋律？'
+  }))
+ }
+ if(key==='play'){
+  let target=Math.floor(Math.random()*4), score=0,best=0
+  function light(){
+   Array.from(game.children).forEach((b,i)=>b.classList.toggle('lit',i===target))
+  }
+  for(let i=0;i<4;i++)control(String(i+1),()=>{
+   if(i===target){
+    score++
+    best=Math.max(score,best)
+    target=(target+1+Math.floor(Math.random()*3))%4
+    light()
+    tone(440+score*12)
+   }else{score=0;tone(110)}
+   $('copy').textContent='当前连击 '+score+'　最高连击 '+best
+   summary='本局最高连击 '+best+' 次。再来挑战一下？'
+  })
+  light()
+ }
+ if(key==='dice'){
+  let points=0
+  const results=[]
+  control('掷骰子',()=>{
+   const roll=1+Math.floor(Math.random()*6)
+   results.push(roll)
+   if(current===3?roll===6:roll%2===0)points++
+   result.textContent=current===11?results.slice(-3).join(' · '):roll+' 点　得分 '+points
+   summary=current===11?'你的角色数字是 '+result.textContent:'掷了 '+results.length+' 次，拿到 '+points+' 分。'
+   tone(260+roll*50)
+   if(!reduced)toy.animate([{transform:'rotate(0)'},{transform:'rotate(360deg)'}],{duration:360})
+  })
+  const result=document.createElement('b')
+  game.append(result)
+ }
+}
+primary.onclick=begin
+card.onclick=e=>{if(!timer&&(!drag||!e.detail))begin();drag=false}
+document.addEventListener('keydown',e=>{
+ if(!timer||$('album').open||e.repeat||e.ctrlKey||e.altKey||e.metaKey||!/^[1-4]$/.test(e.key))return
+ if(!['beat','play'].includes(deck[current][0]))return
+ const key=game.children[Number(e.key)-1]
+ key.click()
+ if(!reduced)key.animate([{transform:'scale(.9)'},{transform:'scale(1)'}],{duration:160})
+})
+$('again').onclick=draw
+$('reset').onclick=reset
+async function sync(){
+ try{
+  const response=await fetch('state',{headers:{'X-Deck':'1'},signal:AbortSignal.timeout(2000)})
+  const {agent,count,enabled}=await response.json()
+  $('status').textContent=!enabled?'监听已暂停':count?agent+' · '+(count>1?count+' 个任务':'运行中'):'暂无运行任务'
+ }catch{$('status').textContent='离线抽卡'}
+ setTimeout(sync,document.hidden?5000:1200)
+}
+if(location.protocol!=='file:')sync()

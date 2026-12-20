@@ -15,7 +15,7 @@ const ideWindowTitle = "Visual Studio Code"
 // RestoreIDE. The actual window enumeration / SetForegroundWindow calls live in
 // the platform-specific bringToForeground (see ide_windows.go); other platforms
 // get a no-op stub so the package stays cross-compilable.
-type IDEActuator struct{}
+type IDEActuator struct{ Title string }
 
 // NewIDE returns an IDEActuator.
 func NewIDE() *IDEActuator { return &IDEActuator{} }
@@ -39,7 +39,11 @@ func (i *IDEActuator) Do(a event.Action) error {
 // modules (e.g. the UI approval popup's "jump to VSCode" button) can call it
 // directly without constructing an Action. Failures are logged, never fatal.
 func (i *IDEActuator) Restore() {
-	if err := bringToForeground(ideWindowTitle); err != nil {
+	title := i.Title
+	if title == "" {
+		title = ideWindowTitle
+	}
+	if err := bringToForeground(title); err != nil {
 		log.Printf("[actuator:ide] could not restore IDE window: %v", err)
 	}
 }

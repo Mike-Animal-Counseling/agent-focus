@@ -10,6 +10,7 @@ type Engine interface {
 	// Process handles a single event and returns the actions to perform, in
 	// order. Returning an empty slice means "do nothing".
 	Process(e event.Event) []event.Action
+	Status() (int, string, bool)
 	// SetEnabled toggles the engine. When disabled, Process returns no
 	// actions (AgentFocus is "paused"). Safe for concurrent use with Process.
 	SetEnabled(enabled bool)

@@ -1,5 +1,7 @@
 # Production security requirements
 
+The read-only deck at `/deck/` serves embedded files on the numeric loopback host. Its same-origin status request uses an X-Deck header and returns only the enabled flag, active count and a fixed agent label. The authenticated POST endpoints below remain separate. The Claude Code and Gemini CLI adapters discard prompts and tool inputs before forwarding lifecycle events.
+
 AgentFocus is a per-user Windows desktop application, not a public HTTP service. Keep the hook listener bound to 127.0.0.1. A new 256-bit hook token is generated on startup under `%APPDATA%/AgentFocus/auth/hook.token`; Windows ACLs restrict the directory/file to that user and SYSTEM. The updated `scripts/hook_probe.ps1` reads the token and forwards it as a Bearer header. Do not publish the token or expose/forward port 27182.
 
 The listener rejects unrecognized Host values, browser Origin headers, unauthenticated callers, non-JSON content and bodies over 64 KiB. Active requests and server timeouts are bounded. Hook payloads are no longer written to debug logs. Existing `hook_received.log` files created by older builds can contain private commands and prompts; remove them through your normal private-data retention procedure.

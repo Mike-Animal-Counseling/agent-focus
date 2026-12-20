@@ -13,6 +13,6 @@ func showApprovalDialog(req ApprovalRequest) Decision {
 
 // showCountdown is a no-op stub on non-Windows platforms. Real implementation in
 // countdown_windows.go.
-func showCountdown(seconds int) {
+func showCountdown(seconds int, cancel <-chan struct{}) {
 	log.Printf("[ui] countdown not supported on this platform")
 }

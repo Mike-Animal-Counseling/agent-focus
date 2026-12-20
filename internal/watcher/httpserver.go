@@ -31,6 +31,7 @@ type Approver interface {
 //   - /approval for PermissionRequest, which blocks until the user decides and
 //     returns the decision so the hook script can hand it back to Codex.
 type httpSource struct {
+	deck     http.Handler
 	token    string
 	active   chan struct{}
 	addr     string
@@ -53,6 +54,11 @@ func NewHTTPSource(port int, approver Approver) Source {
 	}
 }
 
+func NewDeckSource(port int, approver Approver, page http.Handler) Source {
+	h := NewHTTPSource(port, approver).(*httpSource)
+	h.deck = page
+	return h
+}
 func (h *httpSource) Events() <-chan event.Event { return h.out }
 
 func (h *httpSource) Start(ctx context.Context) {
@@ -76,7 +82,7 @@ func (h *httpSource) Start(ctx context.Context) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/hook", h.handleHook)
 	mux.HandleFunc("/approval", h.handleApproval)
-	h.server = &http.Server{Addr: h.addr, Handler: h.protect(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Minute, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
+	h.server = &http.Server{Addr: h.addr, Handler: h.routes(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Minute, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
 
 	go h.serve(ctx)
 }
@@ -195,6 +201,17 @@ func parseHookPayloadRaw(data []byte) (hookPayload, bool) {
 	return p, true
 }
 
+func (h *httpSource) routes(api http.Handler) http.Handler {
+	protected := h.protect(api)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h.deck != nil && r.Host == h.addr && strings.HasPrefix(r.URL.Path, "/deck/") {
+			h.deck.ServeHTTP(w, r)
+			return
+		}
+		protected.ServeHTTP(w, r)
+	})
+}
+
 // protect permits only authenticated non-browser clients and bounds concurrency.
 func (h *httpSource) protect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -230,6 +247,7 @@ func (h *httpSource) protect(next http.Handler) http.Handler {
 // hookPayload is the JSON Codex sends to a command hook on stdin (which our
 // hook script forwards to us verbatim). Only the fields we use are declared.
 type hookPayload struct {
+	Agent         string `json:"agent"`
 	SessionID     string `json:"session_id"`
 	TurnID        string `json:"turn_id"`
 	HookEventName string `json:"hook_event_name"`
@@ -248,18 +266,22 @@ func parseHookPayload(data []byte) (event.Event, bool) {
 		return event.Event{}, false
 	}
 
-	ev := event.Event{
+	name := map[string]string{"": "Codex", "codex": "Codex", "claude": "Claude Code", "gemini": "Gemini CLI", "generic": "Agent"}[p.Agent]
+	if name == "" || (p.Agent != "" && p.SessionID == "") {
+		return event.Event{}, false
+	}
+	ev := event.Event{Agent: name,
 		ThreadID:  p.SessionID,
 		TurnID:    p.TurnID,
 		Timestamp: time.Now(),
 	}
 
 	switch p.HookEventName {
-	case "UserPromptSubmit":
+	case "UserPromptSubmit", "BeforeAgent", "start":
 		// Turn-level "start": each submitted prompt opens the relax surface.
 		ev.Kind = event.SessionStarted
 		return ev, true
-	case "Stop":
+	case "Stop", "AfterAgent", "SessionEnd", "StopFailure", "stop":
 		ev.Kind = event.TaskCompleted
 		return ev, true
 	default:

@@ -9,7 +9,9 @@
 package main
 
 import (
+	"agentfocus/internal/deck"
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -23,11 +25,16 @@ import (
 	"agentfocus/internal/actuator"
 	"agentfocus/internal/config"
 	"agentfocus/internal/core"
+	"agentfocus/internal/event"
 	"agentfocus/internal/ui"
 	"agentfocus/internal/watcher"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "-hook" {
+		forward(os.Args[2:])
+		return
+	}
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
 	cfg, cfgPath, err := config.LoadOrCreate()
@@ -52,17 +59,22 @@ func main() {
 	// Events arrive from Codex hooks POSTed to our local HTTP server:
 	//   /hook     -> UserPromptSubmit, Stop (fire-and-forget, drive the engine)
 	//   /approval -> PermissionRequest (synchronous; uiMgr shows Allow/Deny/Skip)
-	src := watcher.NewHTTPSource(cfg.HookServerPort, uiMgr)
-
 	engine := core.New(cfg)
+	src := watcher.NewDeckSource(cfg.HookServerPort, uiMgr, deck.Handler(engine.Status))
+	cards := actuator.NewBrowser([]string{fmt.Sprintf("http://127.0.0.1:%d/deck/", cfg.HookServerPort)})
+	browser := cards
+	if !cfg.DeckEnabled {
+		browser = actuator.NewBrowser(cfg.RelaxURLs)
+	}
 
 	// RestoreIDE is handled by the countdown actuator (shows the toast, then
 	// brings the IDE forward). It registers under "ide", so it replaces the bare
 	// IDE actuator in the dispatcher; the bare actuator is passed in for the
 	// actual foreground restore.
 	ide := actuator.NewIDE()
+	ide.Title = cfg.IDETitle
 	dispatcher := actuator.NewDispatcher(
-		actuator.NewBrowser(cfg.RelaxURLs),
+		browser,
 		ui.NewCountdownActuator(uiMgr, ide, 3),
 	)
 
@@ -113,6 +125,7 @@ func main() {
 	// --- system tray (blocks the main goroutine) ------------------------------
 
 	tray := &ui.TrayController{
+		OpenDeck:   func() { _ = cards.Do(event.Action{Kind: event.OpenRelax}) },
 		SetEnabled: engine.SetEnabled,
 		ConfigPath: cfgPath,
 		Quit: func() {
@@ -138,8 +151,7 @@ func pump(ctx context.Context, src watcher.Source, engine core.Engine, act actua
 			if !ok {
 				return
 			}
-			log.Printf("[main] event kind=%s thread=%s turn=%s",
-				e.Kind, e.ThreadID, e.TurnID)
+			log.Printf("[main] event kind=%s agent=%s", e.Kind, e.Agent)
 
 			for _, a := range engine.Process(e) {
 				_ = act.Do(a)

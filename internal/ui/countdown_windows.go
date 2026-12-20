@@ -112,7 +112,7 @@ type msgW struct {
 }
 
 // countdownState holds the text currently drawn, read by the window proc.
-var countdownText = "Codex 已完成"
+var countdownText = "任务已完成"
 
 var countdownClassRegistered bool
 var countdownClassName = mustUTF16("AgentFocusCountdown")
@@ -208,7 +208,12 @@ func registerCountdownClass() error {
 
 // showCountdown displays the bottom-right toast counting down `seconds` to 0,
 // updating the number each second, then closes. Must run on the UI goroutine.
-func showCountdown(seconds int) {
+func showCountdown(seconds int, cancel <-chan struct{}) {
+	select {
+	case <-cancel:
+		return
+	default:
+	}
 	if err := registerCountdownClass(); err != nil {
 		log.Printf("[ui] countdown class: %v", err)
 		return
@@ -266,10 +271,18 @@ func showCountdown(seconds int) {
 	procShowWindowUI(hwnd, swShowNA)
 
 	for n := seconds; n >= 1; n-- {
-		countdownText = fmt.Sprintf("Codex 已完成，%d 秒后跳回 VSCode", n)
+		countdownText = fmt.Sprintf("任务已完成，%d 秒后返回工作窗口", n)
 		procInvalidateRect.Call(uintptr(hwnd), 0, 1)
 		procUpdateWindowC.Call(uintptr(hwnd))
-		pumpMessages(hwnd, 1*time.Second)
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			select {
+			case <-cancel:
+				return
+			default:
+			}
+			pumpMessages(hwnd, 50*time.Millisecond)
+		}
 	}
 }
 

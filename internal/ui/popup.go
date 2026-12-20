@@ -16,7 +16,7 @@ type IDERestorer interface {
 }
 
 // CountdownActuator handles the RestoreIDE action: it shows a short countdown
-// toast ("Codex 已完成，N 秒后跳回 VSCode") and then brings the IDE forward.
+// toast and then brings the configured window forward unless superseded.
 // It registers under the "ide" name so the dispatcher routes RestoreIDE here.
 type CountdownActuator struct {
 	mgr     *Manager
@@ -43,7 +43,12 @@ func (c *CountdownActuator) Do(a event.Action) error {
 	// goroutine so the event pump is not stalled, then restore the IDE.
 	go func() {
 		if c.seconds > 0 {
-			c.mgr.Countdown(c.seconds)
+			c.mgr.Countdown(c.seconds, a.Cancel)
+		}
+		select {
+		case <-a.Cancel:
+			return
+		default:
 		}
 		if c.ide != nil {
 			c.ide.Restore()

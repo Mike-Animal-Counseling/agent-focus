@@ -15,6 +15,7 @@ var trayIcon []byte
 // are supplied by the caller (cmd/agentfocus) so the ui package stays decoupled
 // from core/watcher concrete types.
 type TrayController struct {
+	OpenDeck func()
 	// SetEnabled toggles the engine (pause/resume).
 	SetEnabled func(enabled bool)
 	// ConfigPath is the path to config.json, opened by the menu.
@@ -35,6 +36,7 @@ func (t *TrayController) onReady() {
 	systray.SetTitle("AgentFocus")
 	systray.SetTooltip("AgentFocus")
 
+	mDeck := systray.AddMenuItem("抽一张休息卡", "打开本地活动卡牌")
 	mToggle := systray.AddMenuItem("暂停 AgentFocus", "暂停/恢复事件处理")
 	mConfig := systray.AddMenuItem("打开配置文件", "用默认程序打开 config.json")
 	systray.AddSeparator()
@@ -44,6 +46,10 @@ func (t *TrayController) onReady() {
 		paused := false
 		for {
 			select {
+			case <-mDeck.ClickedCh:
+				if t.OpenDeck != nil {
+					t.OpenDeck()
+				}
 			case <-mToggle.ClickedCh:
 				paused = !paused
 				if paused {

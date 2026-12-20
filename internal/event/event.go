@@ -39,6 +39,7 @@ func (k EventKind) String() string {
 // Event is a normalized event produced by a watcher.Source.
 type Event struct {
 	Kind      EventKind
+	Agent     string
 	ThreadID  string
 	TurnID    string
 	Timestamp time.Time
@@ -80,6 +81,8 @@ func (k ActionKind) String() string {
 
 // Action is a decision produced by core.Engine for an actuator to carry out.
 type Action struct {
+	// Cancel closes when a newer task or pause invalidates a pending restore.
+	Cancel <-chan struct{}
 	Kind   ActionKind
 	Reason string
 }

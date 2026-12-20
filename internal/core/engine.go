@@ -14,22 +14,29 @@ type engine struct {
 	state   State
 	cfg     config.Config
 	enabled bool
+	active  map[[2]string]string
+	pending chan struct{}
 }
 
 // New returns the default Engine, starting in the Idle state and enabled.
 func New(cfg config.Config) Engine {
 	return &engine{
-		state:   Idle,
+		state: Idle, active: make(map[[2]string]string),
 		cfg:     cfg,
 		enabled: true,
 	}
 }
 
 // SetEnabled toggles processing. When disabled, Process is a no-op. The state
-// machine is left as-is so processing resumes coherently when re-enabled.
+// machine resets on pause because completion events may be missed.
 func (e *engine) SetEnabled(enabled bool) {
 	e.mu.Lock()
 	e.enabled = enabled
+	if !enabled {
+		e.cancelRestore()
+		clear(e.active)
+		e.state = Idle
+	}
 	e.mu.Unlock()
 }
 
@@ -43,7 +50,50 @@ func (e *engine) Process(ev event.Event) []event.Action {
 	if !e.enabled {
 		return nil
 	}
+	key := [2]string{ev.Agent, ev.ThreadID}
+	switch ev.Kind {
+	case event.SessionStarted:
+		e.cancelRestore()
+		e.active[key] = ev.TurnID
+	case event.TaskCompleted, event.SessionEnded:
+		turn, exists := e.active[key]
+		if !exists || (ev.Kind == event.TaskCompleted && ev.TurnID != "" && turn != "" && turn != ev.TurnID) {
+			return nil
+		}
+		delete(e.active, key)
+		if len(e.active) > 0 {
+			return nil
+		}
+	}
 	next, actions := transition(e.state, ev, e.cfg)
 	e.state = next
+	for i := range actions {
+		if actions[i].Kind == event.RestoreIDE {
+			e.cancelRestore()
+			e.pending = make(chan struct{})
+			actions[i].Cancel = e.pending
+		}
+	}
 	return actions
+}
+
+func (e *engine) cancelRestore() {
+	if e.pending != nil {
+		close(e.pending)
+		e.pending = nil
+	}
+}
+
+func (e *engine) Status() (int, string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	name := ""
+	for key := range e.active {
+		if name != "" && key[0] != name {
+			name = "Agents"
+			break
+		}
+		name = key[0]
+	}
+	return len(e.active), name, e.enabled
 }

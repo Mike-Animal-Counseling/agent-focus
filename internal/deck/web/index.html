@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgentFocus · 摸鱼卡社</title>
+<link rel="stylesheet" href="style.css">
+<header><strong><i class="mark"></i>AgentFocus</strong><span id="status" role="status">自由抽卡</span></header>
+<main>
+<section>
+<h1 id="headline">等代码，<br><em>抽张卡。</em></h1>
+<p id="copy">挑个空档，随机抽一个小游戏或灵感挑战。</p>
+<div id="limits" aria-label="活动时长">
+<button data-n="300" aria-pressed="true">不限</button><button data-n="30">30 秒</button><button data-n="60">1 分钟内</button><button data-n="180">3 分钟内</button>
+</div>
+<div id="game" hidden></div>
+<progress id="remaining" aria-label="活动剩余时间" hidden></progress>
+<div class="actions"><button id="primary">随机抽一张</button><button hidden id="again">换一张</button></div>
+</section>
+<div id="stage">
+<div class="stack">
+<div class="side left"><span>✦</span><img src="play.png" alt=""></div>
+<div class="side right"><span>✦</span><img src="dice.png" alt=""></div>
+<button class="card" id="card" aria-label="随机抽一张">
+<div class="rim"></div>
+<div class="id"><b id="type">AgentFocus</b><b id="num">✦  ?</b></div>
+<div class="sun"></div><div class="orbit"></div>
+<img id="toy" src="beat.png" draggable="false" alt="">
+<span class="star">✦</span><span class="star small">✦</span>
+<div class="caption"><b id="label">神秘休息卡</b><span id="duration">? 秒</span></div>
+<div class="foil"></div>
+</button>
+</div>
+</div>
+</main>
+<footer><div><button id="sound" aria-pressed="true">音效开</button><button id="reset" hidden>↺ 重新选时长</button></div><span id="hint">移动鼠标旋转模型 · 点击卡片翻牌</span><button id="collection" aria-haspopup="dialog">已收集 0 / 12</button></footer>
+<dialog id="album" aria-labelledby="albumTitle">
+<div class="albumHead"><h2 id="albumTitle">我的卡册</h2><button id="close" aria-label="关闭卡册">×</button></div>
+<p id="albumHelp"></p><div id="shelf"></div>
+</dialog>
+<script src="app.js"></script>
+</html>

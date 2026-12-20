@@ -3,10 +3,31 @@
 [![CI](https://github.com/Mike-Animal-Counseling/agent-focus/actions/workflows/ci.yml/badge.svg)](https://github.com/Mike-Animal-Counseling/agent-focus/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Mike-Animal-Counseling/agent-focus)](https://github.com/Mike-Animal-Counseling/agent-focus/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/Mike-Animal-Counseling/agent-focus)
 
-**Relax while Codex works — without losing control.**
+**Draw a break while your coding agent works.**
+
+[![Watch the AgentFocus activity deck demo](docs/AgentFocus.jpg)](docs/AgentFocus.mp4)
+
+**[Watch the 24-second demo](docs/AgentFocus.mp4)** · [Download the MP4](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.2.0/AgentFocus.mp4) · [Windows bundle](https://github.com/Mike-Animal-Counseling/agent-focus/releases/latest)
+
+Start with [the multi-agent setup guide](docs/QUICKSTART.zh-CN.md). The Windows tray app includes an offline deck of 12 timed activities with four interactive Blender collectibles. Open it from the tray or on prompt submission. Claude Code and Gemini CLI retain their own permission prompts. Other runners can emit start and stop events. The last tracked session to finish triggers the return countdown.
+
+## Connect an agent
+
+Extract the Windows ZIP to a permanent directory and run AgentFocus.exe. From that directory, choose the command for your agent. Restart the CLI and review the new hooks. Claude Code and Gemini CLI registration requires Node.js 18+ and standard JSON settings. Append `--remove` to either Node command to unregister.
+
+| Agent | Setup |
+| --- | --- |
+| Claude Code | `node scripts/agents.cjs claude` |
+| Gemini CLI | `node scripts/agents.cjs gemini` |
+| Codex | [PowerShell installer](#install) |
+| Other command-capable runners | Call `AgentFocus.exe -hook start job-1` and `AgentFocus.exe -hook stop job-1` with a unique ID per concurrent job. Always send stop on failure or cancellation. |
+
+AgentFocus uses lifecycle hooks. Direct ACP connections are currently unsupported. The following sections describe the Codex workflow.
+
+### Codex integration
 
 AgentFocus is a lightweight Windows tray app that reacts to [OpenAI Codex](https://developers.openai.com/codex)'s activity. When you send Codex a prompt, it opens a "relax" browser window so you can take a break; when Codex needs your approval to run a command, it shows a topmost dialog so you decide **Allow / Deny / Skip** without hunting for the terminal; when Codex finishes, it counts down and brings your IDE back to the foreground.
 
@@ -14,7 +35,7 @@ It hooks into Codex via Codex's own **hooks** mechanism (configured in `~/.codex
 
 [Download](https://github.com/Mike-Animal-Counseling/agent-focus/releases/latest) · [Install](#install) · [Usage](#usage) · [Configuration](#configuration)
 
-## How it works
+## How Codex hooks work
 
 ```
  Codex (CLI or VSCode ext)
@@ -40,7 +61,7 @@ The relax browser runs in a dedicated Chrome profile (`%LOCALAPPDATA%\AgentFocus
 
 - **Windows 10/11**
 - **[Codex CLI](https://developers.openai.com/codex)** installed and logged in (the VSCode Codex extension also works — it shares `~/.codex/config.toml`)
-- **[Go](https://go.dev/dl/) 1.24+** (only to build from source)
+- **[Go](https://go.dev/dl/) 1.27.5+** (only to build from source)
 - **Google Chrome** (for the relax window; falls back to the default browser if Chrome isn't found)
 
 ---
@@ -88,7 +109,7 @@ Once installed and the hooks are trusted, just use Codex normally:
 | Codex asks to run a command | Shows a topmost **Allow / Deny / Skip** dialog with the command and Codex waits for your choice |
 | Codex finishes the turn | Shows a bottom-right countdown, then brings your IDE back to the foreground |
 
-**Tray menu:** pause/resume AgentFocus, open the config file, quit.
+**Tray menu:** draw a card, pause/resume AgentFocus, open the config file, quit.
 
 ---
 
@@ -98,7 +119,9 @@ Settings live in `%APPDATA%\AgentFocus\config.json` (created on first run):
 
 | Key | Default | Meaning |
 |---|---|---|
-| `relaxURLs` | douyin + xiaohongshu | URLs opened in the relax window |
+| `deckEnabled` | `true` | Use the bundled activity deck, including on upgrades |
+| `ideTitle` | Visual Studio Code | Substring of the window title to restore |
+| `relaxURLs` | douyin + xiaohongshu | Sites to open with deckEnabled set to false |
 | `relaxEnabled` | `true` | Open the relax browser at all |
 | `popupEnabled` | `true` | Show the approval dialog |
 | `hookServerPort` | `27182` | Local HTTP port hooks POST to |

@@ -5,6 +5,7 @@ package actuator
 import (
 	"fmt"
 	"log"
+	"runtime"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -31,6 +32,32 @@ var (
 )
 
 const swRestore = 9 // SW_RESTORE: restore a minimized window
+
+func owner(handle uintptr) uint32 {
+	var pid uint32
+	procGetWindowThreadProcessId.Call(handle, uintptr(unsafe.Pointer(&pid)))
+	return pid
+}
+
+func foreground() windowRef {
+	h, _, _ := procGetForegroundWindow.Call()
+	if h == 0 || !isVisible(windows.HWND(h)) {
+		return windowRef{}
+	}
+	return windowRef{handle: h, pid: owner(h)}
+}
+
+func (w windowRef) restore() bool {
+	h := windows.HWND(w.handle)
+	if !isVisible(h) || owner(w.handle) != w.pid {
+		return false
+	}
+	unminimizeOnly(h)
+	if ok, _, _ := procSetForegroundWindow.Call(w.handle); ok != 0 {
+		return true
+	}
+	return forceForeground(h) == nil
+}
 
 // isMinimized reports whether hwnd is currently minimized (iconic).
 func isMinimized(hwnd windows.HWND) bool {
@@ -88,6 +115,8 @@ func raiseWindowByTitle(titleSubstr, tag string) error {
 // the calling thread's input queue to the current foreground window's thread,
 // which lets SetForegroundWindow / BringWindowToTop take effect, then detaches.
 func forceForeground(hwnd windows.HWND) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	fg, _, _ := procGetForegroundWindow.Call()
 	if fg == 0 {
 		// No current foreground window: nothing to attach to. Try a bare raise.

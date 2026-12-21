@@ -50,3 +50,29 @@ func TestNewWorkAndPauseInvalidateRestore(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserRetriesStopAtEndOfBreak(t *testing.T) {
+	for _, pause := range []bool{true, false} {
+		e := New(config.Default())
+		first := event.Event{Kind: event.SessionStarted, ThreadID: "a"}
+		opening := e.Process(first)[0].Cancel
+		e.Process(event.Event{Kind: event.SessionStarted, ThreadID: "b"})
+		e.Process(event.Event{Kind: event.TaskCompleted, ThreadID: "b"})
+		select {
+		case <-opening:
+			t.Fatal("cancelled before final task")
+		default:
+		}
+		if pause {
+			e.SetEnabled(false)
+		} else {
+			first.Kind = event.TaskCompleted
+			e.Process(first)
+		}
+		select {
+		case <-opening:
+		default:
+			t.Fatal("pending browser activation could steal focus")
+		}
+	}
+}

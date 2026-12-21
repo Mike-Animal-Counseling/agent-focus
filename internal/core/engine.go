@@ -16,6 +16,7 @@ type engine struct {
 	enabled bool
 	active  map[[2]string]string
 	pending chan struct{}
+	opening chan struct{}
 }
 
 // New returns the default Engine, starting in the Idle state and enabled.
@@ -33,6 +34,7 @@ func (e *engine) SetEnabled(enabled bool) {
 	e.mu.Lock()
 	e.enabled = enabled
 	if !enabled {
+		e.stopOpening()
 		e.cancelRestore()
 		clear(e.active)
 		e.state = Idle
@@ -64,10 +66,16 @@ func (e *engine) Process(ev event.Event) []event.Action {
 		if len(e.active) > 0 {
 			return nil
 		}
+		e.stopOpening()
 	}
 	next, actions := transition(e.state, ev, e.cfg)
 	e.state = next
 	for i := range actions {
+		if actions[i].Kind == event.OpenRelax {
+			e.stopOpening()
+			e.opening = make(chan struct{})
+			actions[i].Cancel = e.opening
+		}
 		if actions[i].Kind == event.RestoreIDE {
 			e.cancelRestore()
 			e.pending = make(chan struct{})
@@ -75,6 +83,13 @@ func (e *engine) Process(ev event.Event) []event.Action {
 		}
 	}
 	return actions
+}
+
+func (e *engine) stopOpening() {
+	if e.opening != nil {
+		close(e.opening)
+		e.opening = nil
+	}
 }
 
 func (e *engine) cancelRestore() {

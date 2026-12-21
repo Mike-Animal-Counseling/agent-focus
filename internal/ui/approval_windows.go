@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"agentfocus/internal/locale"
 	"encoding/binary"
 	"log"
 	"runtime"
@@ -62,11 +63,12 @@ func buildButtons(ids []int32, texts []*uint16) []byte {
 func showApprovalDialog(req ApprovalRequest) Decision {
 	// Keep all UTF-16 strings alive for the duration of the call.
 	title := mustUTF16("AgentFocus")
-	instruction := mustUTF16("Codex 正在等待授权")
-	content := mustUTF16(buildContent(req.Command))
-	allow := mustUTF16("Allow")
-	deny := mustUTF16("Deny")
-	skip := mustUTF16("Skip")
+	labels := locale.Current()
+	instruction := mustUTF16(labels.Prompt)
+	content := mustUTF16(buildContent(req.Command, labels))
+	allow := mustUTF16(labels.Allow)
+	deny := mustUTF16(labels.Deny)
+	skip := mustUTF16(labels.Skip)
 
 	ids := []int32{idAllow, idDeny, idSkip}
 	texts := []*uint16{allow, deny, skip}
@@ -120,12 +122,11 @@ func showApprovalDialog(req ApprovalRequest) Decision {
 }
 
 // buildContent renders the dialog body showing the command, or a fallback.
-func buildContent(command string) string {
+func buildContent(command string, labels locale.Text) string {
 	if command == "" {
-		return "Codex 想执行一个需要授权的操作。\n\nAllow=允许  Deny=拒绝  Skip=交给 Codex 自行决定"
+		return labels.SkipHint
 	}
-	return "Codex 想执行命令：\n\n" + command +
-		"\n\nAllow=允许  Deny=拒绝  Skip=交给 Codex 自行决定"
+	return labels.Command + "\n\n" + command + "\n\n" + labels.SkipHint
 }
 
 func mustUTF16(s string) *uint16 {

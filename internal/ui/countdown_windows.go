@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"agentfocus/internal/locale"
 	"fmt"
 	"log"
 	"syscall"
@@ -112,7 +113,7 @@ type msgW struct {
 }
 
 // countdownState holds the text currently drawn, read by the window proc.
-var countdownText = "任务已完成"
+var countdownText string
 
 var countdownClassRegistered bool
 var countdownClassName = mustUTF16("AgentFocusCountdown")
@@ -271,7 +272,7 @@ func showCountdown(seconds int, cancel <-chan struct{}) {
 	procShowWindowUI(hwnd, swShowNA)
 
 	for n := seconds; n >= 1; n-- {
-		countdownText = fmt.Sprintf("任务已完成，%d 秒后返回工作窗口", n)
+		countdownText = fmt.Sprintf(locale.Current().Countdown, n)
 		procInvalidateRect.Call(uintptr(hwnd), 0, 1)
 		procUpdateWindowC.Call(uintptr(hwnd))
 		deadline := time.Now().Add(time.Second)

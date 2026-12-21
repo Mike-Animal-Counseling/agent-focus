@@ -26,6 +26,7 @@ import (
 	"agentfocus/internal/config"
 	"agentfocus/internal/core"
 	"agentfocus/internal/event"
+	"agentfocus/internal/locale"
 	"agentfocus/internal/ui"
 	"agentfocus/internal/watcher"
 )
@@ -49,6 +50,7 @@ func main() {
 
 	// UI manager: a dedicated goroutine (locked to one OS thread) that runs all
 	// Win32 UI — the approval dialog and the countdown toast — one at a time.
+	locale.Load(cfgPath)
 	uiMgr := ui.NewManager()
 	uiStop := make(chan struct{})
 	go func() {

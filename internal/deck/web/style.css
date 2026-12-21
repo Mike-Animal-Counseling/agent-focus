@@ -120,3 +120,34 @@ footer button:hover{color:white}
  .actions{margin-top:12px}
  #primary,#again{height:46px}
 }
+.tools,.language{display:flex;align-items:center;gap:16px}
+.language{gap:5px;color:#e2dbff}
+#language{color:inherit;background:#17162d;border:1px solid transparent;border-radius:10px;padding:9px 5px;font:600 14px "Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer}
+#language:focus-visible,#language:hover{border-color:#c8baff}
+:lang(en) h1{font-family:"Segoe UI",Arial,sans-serif;font-size:clamp(50px,6.3vw,112px);line-height:1.03;letter-spacing:-.058em;font-weight:800}
+html:lang(en) .selected h1{font-size:clamp(42px,4.65vw,80px)}
+html:lang(ja) h1{font-size:5.4vw}
+html:lang(en) .caption b,html:lang(ja) .caption b{font-family:"Segoe UI","Yu Gothic",sans-serif;font-size:.9em;line-height:1.05}
+.caption span{white-space:nowrap}
+#shelf button{overflow-wrap:anywhere}
+@media(max-width:1050px){html:lang(en) #limits button,html:lang(ja) #limits button{padding:10px 9px;font-size:14px}}
+@media(max-width:780px){
+ html:lang(en) h1,html:lang(en) .selected h1,html:lang(ja) h1{font-size:clamp(27px,8vw,45px)}
+ html:lang(en) em:before{content:" "}
+ .tools{gap:6px}
+ #language{font-size:12px;padding:7px 0}
+ .language svg{display:none}
+ #status{max-width:32vw;line-height:1.25;gap:5px;padding:7px 8px;font-size:11px}
+ #status:before{flex:none}
+ html:lang(en) #limits button,html:lang(ja) #limits button{padding:8px 6px;font-size:12px}
+}
+@media(max-width:430px){
+ header{min-height:76px}
+ .tools{flex-direction:column-reverse;align-items:end;gap:0}
+ #status{max-width:51vw;padding:4px 9px}
+ #language{height:33px}
+ html:lang(en) footer{font-size:11px}
+ html:lang(en) #sound{margin-right:6px}
+ html:lang(en) #primary,html:lang(ja) #primary{min-width:158px;font-size:17px}
+}
+html:lang(en) h1{-webkit-text-stroke:0;font-weight:700;letter-spacing:-.035em;line-height:1.06}

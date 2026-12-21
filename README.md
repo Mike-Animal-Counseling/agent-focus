@@ -6,114 +6,52 @@
 [![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/Mike-Animal-Counseling/agent-focus)
 
-**Draw a break while your coding agent works.**
+**Code runs. You play.** Draw a timed activity while Codex, Claude Code or Gemini CLI works. AgentFocus runs in the Windows tray and brings your work window back when the last task finishes.
 
-[![Watch the AgentFocus activity deck demo](docs/deck.webp)](docs/AgentFocus.mp4)
+[![Watch the English demo of AgentFocus](docs/deck.webp)](docs/AgentFocus.mp4)
 
-**[Watch the 24-second demo](docs/AgentFocus.mp4)** · [Download the MP4](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.2.0/AgentFocus.mp4) · [Windows bundle](https://github.com/Mike-Animal-Counseling/agent-focus/releases/latest)
-
-Start with [the multi-agent setup guide](docs/QUICKSTART.zh-CN.md). The Windows tray app includes an offline deck of 12 timed activities with four interactive Blender collectibles. Open it from the tray or on prompt submission. Claude Code and Gemini CLI retain their own permission prompts. Other runners can emit start and stop events. The last tracked session to finish triggers the return countdown.
-
-## Connect an agent
-
-Extract the Windows ZIP to a permanent directory and run AgentFocus.exe. From that directory, choose the command for your agent. Restart the CLI and review the new hooks. Claude Code and Gemini CLI registration requires Node.js 18+ and standard JSON settings. Append `--remove` to either Node command to unregister.
-
-| Agent | Setup |
-| --- | --- |
-| Claude Code | `node scripts/agents.cjs claude` |
-| Gemini CLI | `node scripts/agents.cjs gemini` |
-| Codex | [PowerShell installer](#install) |
-| Other command-capable runners | Call `AgentFocus.exe -hook start job-1` and `AgentFocus.exe -hook stop job-1` with a unique ID per concurrent job. Always send stop on failure or cancellation. |
-
-AgentFocus uses lifecycle hooks. Direct ACP connections are currently unsupported. The following sections describe the Codex workflow.
-
-### Codex integration
-
-AgentFocus is a lightweight Windows tray app that reacts to [OpenAI Codex](https://developers.openai.com/codex)'s activity. When you send Codex a prompt, it opens a "relax" browser window so you can take a break; when Codex needs your approval to run a command, it shows a topmost dialog so you decide **Allow / Deny / Skip** without hunting for the terminal; when Codex finishes, it counts down and brings your IDE back to the foreground.
-
-It hooks into Codex via Codex's own **hooks** mechanism (configured in `~/.codex/config.toml`), so it works alongside the Codex CLI and the VSCode extension without changing your workflow.
-
-[Download](https://github.com/Mike-Animal-Counseling/agent-focus/releases/latest) · [Install](#install) · [Usage](#usage) · [Configuration](#configuration)
-
-## How Codex hooks work
-
-```
- Codex (CLI or VSCode ext)
-      │  hooks (config.toml)
-      ▼
- hook_probe.ps1  ──HTTP──▶  AgentFocus.exe  (localhost:27182)
-      │                         │
-      │                         ├─ UserPromptSubmit → open relax browser
-      │                         ├─ PermissionRequest → Allow/Deny/Skip dialog ──┐
-      │  ◀── decision (stdout) ─┘  (Codex honors the returned decision)        │
-      │                         └─ Stop → countdown → bring IDE to foreground   │
-      └──────────────────────────────────────────────────────────────────────┘
-```
-
-- **`/hook`** — fire-and-forget events (`UserPromptSubmit`, `Stop`) drive the relax/restore behavior.
-- **`/approval`** — `PermissionRequest` blocks synchronously until you pick Allow/Deny/Skip; the decision is fed back to Codex via the hook's stdout, so Codex runs or rejects the command accordingly.
-
-For local CLI, IDE extension and desktop sessions, the client must load and trust the installed Windows hooks. A remote or WSL session cannot automatically invoke this Windows setup. The deck opens in a visible Chrome app window with its own `deck-profile` under `%LOCALAPPDATA%\AgentFocus`. Website mode keeps the original `relax-profile`. Collections from the older profile stay in that profile.
-
-The first task in a group records the foreground window handle and process ID in memory. After the last task finishes, AgentFocus tries to return to that window. If you switched apps before the hook arrived, the recorded window may differ from the sending client. Windows can also deny focus changes.
-
----
-
-## Requirements
-
-- **Windows 10/11**
-- **[Codex CLI](https://developers.openai.com/codex)** installed and logged in (the VSCode Codex extension also works — it shares `~/.codex/config.toml`)
-- **[Go](https://go.dev/dl/) 1.27.5+** (only to build from source)
-- **Google Chrome** (for the relax window; falls back to the default browser if Chrome isn't found)
-
----
+[Download for Windows](https://github.com/Mike-Animal-Counseling/agent-focus/releases/latest) · [24-second demo with sound](https://github.com/Mike-Animal-Counseling/agent-focus/releases/latest/download/AgentFocus.mp4) · [中文指南](docs/QUICKSTART.zh-CN.md)
 
 ## Install
 
-### Option A — download a release
-1. Grab `AgentFocus.exe` from the [Releases](https://github.com/Mike-Animal-Counseling/agent-focus/releases/latest) page.
-2. Clone or download this repo (you need `scripts/hook_probe.ps1` and `scripts/install.ps1`).
-3. Run the installer (configures the Codex hooks):
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\install.ps1
-   ```
-4. Double-click `AgentFocus.exe` (a tray icon appears).
-5. Run `codex` once; when it says **"hooks need review"**, choose **Trust all and continue**.
+1. Download **AgentFocus-Windows.zip** from the [latest release](https://github.com/Mike-Animal-Counseling/agent-focus/releases/latest) and extract it to a permanent folder on Windows 10 or 11. Exit the old tray app before upgrading.
+2. Start **AgentFocus.exe**. Right-click its tray icon and choose **Draw a card** (抽一张休息卡) to try the deck. Chrome opens a dedicated window. If Chrome is unavailable, AgentFocus uses your default browser with limited window control.
+3. Choose **Language** in the tray or use the globe menu on the deck. Switch between **简体中文 · 繁體中文 · English · 日本語** without losing your timer or score. The tray, countdown, deck and new Codex approval prompts share the same preference, saved in `%APPDATA%\AgentFocus\language.txt`. The initial language is Simplified Chinese.
 
-### Option B — build from source
+To try the 12 activities without any agent or tray process, open **AgentFocus.html**. The standalone deck stores its own language and collection in the browser.
+
+## Connect an agent
+
+Run the matching command in PowerShell from the extracted folder. Restart the client, then review and trust the AgentFocus hooks. Claude Code and Gemini CLI registration needs Node.js 18+ and standard JSON settings. Append `--remove` to either Node command before moving your installation.
+
+| Agent | Setup | Permissions |
+|---|---|---|
+| Codex | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1` | Allow, deny or skip supported command requests in the AgentFocus dialog |
+| Claude Code | `node scripts/agents.cjs claude` | Handled by Claude Code |
+| Gemini CLI | `node scripts/agents.cjs gemini` | Handled by Gemini CLI |
+| Other runners | Call `AgentFocus.exe -hook start job-1` before work and `AgentFocus.exe -hook stop job-1` on completion, failure or cancellation | Handled by the runner |
+
+Use a unique ID for each concurrent job. Local terminal, IDE and desktop clients must load and trust the corresponding Windows hooks. Remote and WSL sessions require a bridge. Direct ACP connections are unsupported.
+
+## What happens during a task
+
+The first prompt opens the deck. Pick a time limit and draw a card for a 30-second to 5-minute game, melody or creative challenge. The time shown belongs to the activity. It does not predict model latency.
+
+Overlapping jobs share the deck. After the last job ends, a three-second countdown returns you to the window that was in front when the first hook arrived. New work cancels the countdown. If the original window is gone, AgentFocus tries the configured title. Windows can restrict focus changes. Pause and resume tracking to clear a stale job after an unexpected client exit.
+
+The deck uses a dedicated Chrome profile under `%LOCALAPPDATA%\AgentFocus\deck-profile`. Website mode keeps the earlier `relax-profile` and its collection.
+
+## Build from source
+
+Use Go 1.27.5 or a newer patched version on Windows.
+
 ```powershell
 git clone https://github.com/Mike-Animal-Counseling/agent-focus.git
-cd agentFocus
-
-# Build (embeds the icon + the comctl32-v6 manifest the approval dialog needs)
-go build -ldflags="-H windowsgui" -o AgentFocus.exe ./cmd/agentfocus
-
-# Configure Codex hooks
-powershell -ExecutionPolicy Bypass -File scripts\install.ps1
-
-# Run
-.\AgentFocus.exe
+cd agent-focus
+go test ./...
+go vet ./...
+go build -trimpath -ldflags="-H windowsgui" -o AgentFocus.exe ./cmd/agentfocus
 ```
-
-Then run `codex` once and **Trust all** when prompted.
-
-> The first time the relax window opens, the dedicated Chrome profile is empty — log in to your relax sites once and it'll remember you afterward.
-
----
-
-## Usage
-
-Once installed and the hooks are trusted, just use Codex normally:
-
-| You do | AgentFocus does |
-|---|---|
-| Send a prompt | Opens / focuses the relax browser window (maximized first time, keeps your size after) |
-| Codex asks to run a command | Shows a topmost **Allow / Deny / Skip** dialog with the command and Codex waits for your choice |
-| Codex finishes the turn | Shows a bottom-right countdown, then brings your IDE back to the foreground |
-
-**Tray menu:** draw a card, pause/resume AgentFocus, open the config file, quit.
-
----
 
 ## Configuration
 
@@ -140,9 +78,11 @@ internal/event/      event & action types (pure data)
 internal/watcher/    HTTP hook server (httpserver.go); codex.go/fake.go are spare
 internal/core/       state machine: events → actions
 internal/actuator/   browser (relax), ide (foreground), dispatcher
+internal/deck/       embedded activity deck and language preference endpoint
+internal/locale/     shared language and native translations
 internal/ui/         tray, approval dialog (TaskDialog), countdown toast
 internal/config/     config struct + JSON load/save
-scripts/             hook_probe.ps1 (runtime forwarder), install.ps1
+scripts/             Codex installer and forwarder, Claude Code and Gemini CLI registration
 ```
 
 See [FUTURE_TODO.md](FUTURE_TODO.md) for planned features and ideas.

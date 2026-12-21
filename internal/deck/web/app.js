@@ -5,7 +5,7 @@ const types = {
   snap:['取景','#b4ffe7','#4ed5bd'],
   dice:['运气','#ffd1ec','#ff7491']
 }
-const deck = [
+const original = [
  ['beat',30,'口袋电音','点下四个音符，给正在写代码的 Agent 编一段开场曲。'],
  ['play',30,'闪电手速','追着亮起的按键点，看你能连中多少次。点错会断连！'],
  ['snap',30,'同色搜寻','环顾四周，找三样和相机机身同色的东西。'],
@@ -19,6 +19,8 @@ const deck = [
  ['play',120,'零失误局','只点亮起的键，稳住节奏，看看最长连击能到多少。'],
  ['dice',300,'骰子漫画','掷三次骰子，分别决定角色的眼睛、手和脚的数量。把它画出来。']
 ]
+let deck=original
+let phase='home',activity=null,liveScore=null,rollText=null,version=0
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 const toy=$('toy'), card=$('card'), primary=$('primary'), stage=$('stage'), game=$('game')
 let limit=300, previous=-1, current=-1, busy=false, timer, end, context, art='beat'
@@ -28,7 +30,7 @@ try {
  collected=new Set(JSON.parse(localStorage.getItem('af-collection')||'[]').filter(i=>Number.isInteger(i)&&deck[i]))
 } catch {}
 function updateSound(){
- $('sound').textContent=muted?'音效关':'音效开'
+ $('sound').textContent=t(muted?'off':'on')
  $('sound').setAttribute('aria-pressed',!muted)
 }
 updateSound()
@@ -42,7 +44,7 @@ $('collection').onclick=()=>{
  if(busy)return
  const shelf=$('shelf')
  shelf.replaceChildren()
- $('albumHelp').textContent=timer?'活动计时中，完成后可从卡册再玩。':collected.size?'选一张已收集的卡，就能再玩一次。':'抽过的卡会点亮，之后可以随时重玩。'
+ $('albumHelp').textContent=t(timer?'wait':collected.size?'choose':'empty')
  deck.forEach(([key,seconds,title],i)=>{
   const slot=document.createElement('button')
   const unlocked=collected.has(i)
@@ -52,8 +54,8 @@ $('collection').onclick=()=>{
   icon.alt=''
   icon.src=key+'.png'
   const meta=document.createElement('small')
-  meta.textContent=unlocked?(seconds<60?seconds+' 秒':seconds/60+' 分钟'):'#'+String(i+1).padStart(2,'0')
-  slot.append(icon,unlocked?title:'未解锁',meta)
+  meta.textContent=unlocked?duration(seconds):'#'+String(i+1).padStart(2,'0')
+  slot.append(icon,unlocked?title:t('locked'),meta)
   slot.onclick=()=>{$('album').close();draw(i)}
   shelf.append(slot)
  })
@@ -61,7 +63,7 @@ $('collection').onclick=()=>{
 }
 $('close').onclick=()=>$('album').close()
 function updateCount(){
- $('collection').textContent='已收集 '+collected.size+' / '+deck.length
+ $('collection').textContent=t('collection')+' '+collected.size+' / '+deck.length
 }
 updateCount()
 const frames={}
@@ -114,7 +116,7 @@ function display(key,title,duration,num){
  card.style.setProperty('--b',b)
  $('label').textContent=title
  $('duration').textContent=duration
- $('type').textContent=num?type:'AgentFocus'
+ $('type').textContent=num?t(key):'AgentFocus'
  $('num').textContent='✦  '+(num?String(num).padStart(2,'0'):'?')
 }
 function clearGame(){
@@ -131,14 +133,10 @@ function reset(){
  current=-1
  $('reset').hidden=true
  document.body.classList.remove('selected')
- $('headline').innerHTML='等代码，<br><em>抽张卡。</em>'
- $('copy').textContent='挑个空档，随机抽一个小游戏或灵感挑战。'
  $('limits').hidden=false
  $('again').hidden=true
-  $('hint').textContent='移动鼠标旋转模型 · 点击卡片翻牌'
- primary.textContent='随机抽一张'
- card.setAttribute('aria-label','随机抽一张')
- display('beat','神秘休息卡','? 秒',0)
+ phase='home'
+ render()
 }
 $('limits').onclick=e=>{
  if(!e.target.dataset.n || busy)return
@@ -165,28 +163,20 @@ function draw(choice){
   collected.add(next)
   try{localStorage.setItem('af-collection',JSON.stringify([...collected]))}catch{}
   updateCount()
-  display(key,title,'约 '+(seconds<60?seconds+' 秒':seconds/60+' 分钟'),next+1)
   document.body.classList.add('selected')
-  $('headline').textContent=title
-  $('copy').textContent=desc
   $('limits').hidden=true
   $('reset').hidden=false
   $('again').hidden=false
-  $('again').textContent='换一张'
-  primary.textContent='开始活动'
-  card.setAttribute('aria-label','开始活动')
-  $('hint').textContent='移动鼠标旋转模型 · 点击卡片开始'
+  phase='ready'
+  render()
   tone(784,.45)
  },reduced?0:300)
  setTimeout(()=>busy=false,reduced?1:750)
 }
 function finish(){
  clearGame()
- $('headline').textContent='休息完成！'
- $('copy').textContent=summary||'这张卡已收入收藏。还有时间的话，再来一局。'
- primary.textContent='再玩一次'
- card.setAttribute('aria-label','再玩一次')
- $('hint').textContent='点击卡片再玩一次'
+ phase='done'
+ render()
  tone(880,.55)
 }
 function begin(){
@@ -197,11 +187,10 @@ function begin(){
  summary=''
  $('remaining').hidden=false
  $('remaining').max=seconds
- $('copy').textContent=desc
- primary.textContent='完成活动'
- card.setAttribute('aria-label',title+'，活动进行中')
+ phase='playing'
+ liveScore=rollText=null
  card.setAttribute('aria-disabled','true')
- $('hint').textContent=key==='play'||key==='beat'?'键盘 1 – 4 也能玩':'移动鼠标旋转模型'
+ render()
  end=Date.now()+seconds*1000
  function tick(){
   const left=Math.ceil((end-Date.now())/1000)
@@ -223,7 +212,7 @@ function begin(){
   let notes=0
   ;['Do','Mi','Sol','La'].forEach((note,i)=>control(note,()=>{
    tone([261.63,329.63,392,440][i],.6)
-   summary='你弹了 '+(++notes)+' 个音。再试一段新旋律？'
+   summary=['notes',++notes]
   }))
  }
  if(key==='play'){
@@ -239,20 +228,22 @@ function begin(){
     light()
     tone(440+score*12)
    }else{score=0;tone(110)}
-   $('copy').textContent='当前连击 '+score+'　最高连击 '+best
-   summary='本局最高连击 '+best+' 次。再来挑战一下？'
+   liveScore=['streak',score,best]
+   $('copy').textContent=t(...liveScore)
+   summary=['best',best]
   })
   light()
  }
  if(key==='dice'){
   let points=0
   const results=[]
-  control('掷骰子',()=>{
+  control(t('roll'),()=>{
    const roll=1+Math.floor(Math.random()*6)
    results.push(roll)
    if(current===3?roll===6:roll%2===0)points++
-   result.textContent=current===11?results.slice(-3).join(' · '):roll+' 点　得分 '+points
-   summary=current===11?'你的角色数字是 '+result.textContent:'掷了 '+results.length+' 次，拿到 '+points+' 分。'
+   rollText=['points',roll,points]
+   result.textContent=current===11?results.slice(-3).join(' · '):t(...rollText)
+   summary=current===11?['sketch',result.textContent]:['result',results.length,points]
    tone(260+roll*50)
    if(!reduced)toy.animate([{transform:'rotate(0)'},{transform:'rotate(360deg)'}],{duration:360})
   })
@@ -271,12 +262,94 @@ document.addEventListener('keydown',e=>{
 })
 $('again').onclick=draw
 $('reset').onclick=reset
+
+function renderStatus(){
+ if(!activity){$('status').textContent=t('free');return}
+ const {agent,count,enabled,offline}=activity
+ $('status').textContent=offline?t('offline'):!enabled?t('pause'):count?agent+' · '+(count>1?t('tasks',count):t('active')):t('idle')
+}
+function render(){
+ document.documentElement.lang=lang
+ document.title='AgentFocus · '+t('title')
+ $('language').value=lang
+ $('language').setAttribute('aria-label',t('language'))
+ $('reset').textContent='↺ '+t('reset')
+ $('albumTitle').textContent=t('album')
+ $('close').setAttribute('aria-label',t('close'))
+ $('remaining').setAttribute('aria-label',t('remaining'))
+ $('limits').setAttribute('aria-label',t('budget'))
+ Array.from($('limits').children).forEach((b,i)=>b.textContent=t(['any','half','one','three'][i]))
+ $('again').textContent=t('again')
+ updateSound()
+ updateCount()
+ renderStatus()
+ deck=lang==='zh-CN'?original:original.map(([key,seconds],i)=>[key,seconds,...cards[lang][i]])
+ if($('album').open)$('collection').onclick()
+ const action={home:'draw',ready:'start',playing:'finish',done:'replay'}[phase]
+ primary.textContent=t(action)
+ card.setAttribute('aria-label',t(action))
+ if(phase==='home'){
+  const accent=document.createElement('em')
+  accent.textContent=t('accent')
+  $('headline').replaceChildren(t('hero'),document.createElement('br'),accent)
+  $('copy').textContent=t('intro')
+  $('hint').textContent=t('drawHint')
+  display('beat',t('mystery'),t('seconds','?'),0)
+  return
+ }
+ const [key,seconds,title,desc]=deck[current]
+ display(key,title,t('estimate',duration(seconds)),current+1)
+ if(phase==='done'){
+  $('headline').textContent=t('done')
+  $('copy').textContent=summary?t(...summary):t('saved')
+  $('hint').textContent=t('replayHint')
+ }else if(phase==='ready'){
+  $('headline').textContent=title
+  $('copy').textContent=desc
+  $('hint').textContent=t('readyHint')
+ }else{
+  $('copy').textContent=liveScore?t(...liveScore):desc
+  card.setAttribute('aria-label',t('playing',title))
+  $('hint').textContent=t(key==='play'||key==='beat'?'playHint':'rotate')
+  if(key==='dice'&&game.children.length){
+   game.firstChild.textContent=t('roll')
+   if(rollText&&current!==11)game.lastChild.textContent=t(...rollText)
+  }
+ }
+}
+function applyLanguage(code){
+ lang=code
+ try{localStorage.setItem('af-language',lang)}catch{}
+ render()
+}
+const connected=location.protocol!=='file:' && location.pathname.startsWith('/deck/')
+$('language').onchange=async e=>{
+ const code=e.target.value
+ const old=lang
+ version++
+ applyLanguage(code)
+ if(!connected)return
+ $('language').disabled=true
+ try{
+  const reply=await fetch('language',{method:'PUT',headers:{'X-Deck':'1','X-Language':code},signal:AbortSignal.timeout(3000)})
+  if(!reply.ok)throw Error()
+ }catch{
+  applyLanguage(old)
+  $('status').textContent=t('error')
+ }finally{
+  version++
+  $('language').disabled=false
+ }
+}
 async function sync(){
+ const request=version
  try{
   const response=await fetch('state',{headers:{'X-Deck':'1'},signal:AbortSignal.timeout(2000)})
-  const {agent,count,enabled}=await response.json()
-  $('status').textContent=!enabled?'监听已暂停':count?agent+' · '+(count>1?count+' 个任务':'运行中'):'暂无运行任务'
- }catch{$('status').textContent='离线抽卡'}
+  activity=await response.json()
+  if(request===version&&!$('language').disabled&&languages.includes(activity.language)&&lang!==activity.language)applyLanguage(activity.language)
+ }catch{activity={offline:true}}
+ renderStatus()
  setTimeout(sync,document.hidden?5000:1200)
 }
-if(location.protocol!=='file:')sync()
+render()
+if(connected)sync()

@@ -1,6 +1,7 @@
 package deck
 
 import (
+	"agentfocus/internal/locale"
 	"embed"
 	"encoding/json"
 	"io/fs"
@@ -21,6 +22,23 @@ func Handler(status func() (int, string, bool)) http.Handler {
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.Method == "PUT" && r.URL.Path == "/deck/language" {
+			if r.Header.Get("Origin") != "http://"+r.Host || r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("X-Deck") != "1" {
+				http.Error(w, "Forbidden", 403)
+				return
+			}
+			code := r.Header.Get("X-Language")
+			if !locale.Valid(code) {
+				http.Error(w, "Unsupported language", 400)
+				return
+			}
+			if err := locale.Set(code); err != nil {
+				http.Error(w, "Cannot save language", 500)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if r.Method != "GET" || (r.Header.Get("Sec-Fetch-Site") != "same-origin" && r.Header.Get("Sec-Fetch-Site") != "none" && r.Header.Get("Sec-Fetch-Site") != "") {
 			http.Error(w, "Forbidden", 403)
 			return
@@ -33,7 +51,7 @@ func Handler(status func() (int, string, bool)) http.Handler {
 			}
 			n, name, enabled := status()
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]any{"count": n, "agent": name, "enabled": enabled})
+			json.NewEncoder(w).Encode(map[string]any{"count": n, "agent": name, "enabled": enabled, "language": locale.Code()})
 		default:
 			name, ok := strings.CutPrefix(r.URL.Path, "/deck/")
 			if !ok || (name != "" && (!fs.ValidPath(name) || strings.Contains(name, "/") || name == ".")) {

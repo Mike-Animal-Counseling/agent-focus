@@ -15,8 +15,13 @@ import (
 // raiseRelaxWindow brings the relax Chrome window (owned by pid) to the
 // foreground. The window may take a moment to appear after launch, so it retries
 // briefly. Safe to call in a goroutine.
-func raiseRelaxWindow(pid uint32) {
+func raiseRelaxWindow(pid uint32, cancel <-chan struct{}) {
 	for i := 0; i < 20; i++ { // up to ~4s
+		select {
+		case <-cancel:
+			return
+		default:
+		}
 		if err := raiseWindowByPID(pid, "browser"); err == nil {
 			return
 		}
@@ -37,6 +42,8 @@ func raiseRelaxWindow(pid uint32) {
 //   - alive  -> the user hasn't closed it; do nothing (reuse existing pages)
 //   - gone   -> the user closed it; launch a fresh relax window
 type BrowserActuator struct {
+	deck       bool
+	Origin     *IDEActuator
 	urls       []string
 	chromePath string // "" if Chrome not found (falls back to `cmd /c start`)
 	profileDir string
@@ -44,6 +51,14 @@ type BrowserActuator struct {
 	mu        sync.Mutex
 	relaxProc *os.Process // current relax Chrome process (nil if none)
 	relaxDead bool        // set true by the Wait goroutine when it exits
+}
+
+// NewDeck uses a dedicated window with no tabs or address bar.
+func NewDeck(url string) *BrowserActuator {
+	b := NewBrowser([]string{url})
+	b.deck = true
+	b.profileDir = filepath.Join(os.Getenv("LOCALAPPDATA"), "AgentFocus", "deck-profile")
+	return b
 }
 
 // NewBrowser returns a BrowserActuator that opens the given URLs on OpenRelax.
@@ -79,7 +94,7 @@ func (b *BrowserActuator) Name() string { return "browser" }
 func (b *BrowserActuator) Do(a event.Action) error {
 	switch a.Kind {
 	case event.OpenRelax:
-		return b.openRelax()
+		return b.openRelax(a.Cancel)
 	case event.CloseRelax:
 		return b.closeRelax()
 	default:
@@ -88,7 +103,7 @@ func (b *BrowserActuator) Do(a event.Action) error {
 	}
 }
 
-func (b *BrowserActuator) openRelax() error {
+func (b *BrowserActuator) openRelax(cancel <-chan struct{}) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, raw := range b.urls {
@@ -98,11 +113,20 @@ func (b *BrowserActuator) openRelax() error {
 		}
 	}
 
+	// Only hook-triggered opens carry a lifetime. Manual tray opens should
+	// never replace the window we intend to return to.
+	if b.Origin != nil && cancel != nil {
+		var skip uint32
+		if b.relaxProc != nil && !b.relaxDead {
+			skip = uint32(b.relaxProc.Pid)
+		}
+		b.Origin.capture(skip)
+	}
 	// Reuse: if the relax window is still open, just bring it to the foreground.
 	if b.relaxProc != nil && !b.relaxDead {
 		pid := uint32(b.relaxProc.Pid)
 		logf("[actuator:browser] relax window still open (pid=%d); reusing + raising", pid)
-		go raiseRelaxWindow(pid)
+		go raiseRelaxWindow(pid, cancel)
 		return nil
 	}
 
@@ -113,10 +137,15 @@ func (b *BrowserActuator) openRelax() error {
 	}
 
 	// Launch a dedicated relax Chrome window with all URLs, maximized.
-	args := []string{"--user-data-dir=" + b.profileDir, "--new-window", "--start-maximized"}
-	args = append(args, b.urls...)
+	args := []string{"--user-data-dir=" + b.profileDir, "--no-first-run", "--no-default-browser-check", "--start-maximized"}
+	if b.deck {
+		args = append(args, "--app="+b.urls[0])
+	} else {
+		args = append(args, "--new-window")
+		args = append(args, b.urls...)
+	}
 	cmd := exec.Command(b.chromePath, args...)
-	hideChildWindow(cmd)
+	// Chrome is the UI itself. SW_HIDE leaves a running but invisible window.
 	if err := cmd.Start(); err != nil {
 		logf("[actuator:browser] failed to launch relax Chrome: %v", err)
 		return err
@@ -127,7 +156,7 @@ func (b *BrowserActuator) openRelax() error {
 	logf("[actuator:browser] opened relax window (pid=%d, %d urls)", cmd.Process.Pid, len(b.urls))
 
 	// Bring the newly opened window to the foreground once it appears.
-	go raiseRelaxWindow(uint32(cmd.Process.Pid))
+	go raiseRelaxWindow(uint32(cmd.Process.Pid), cancel)
 
 	// Watch for the process exiting (user closed the window) so the next
 	// OpenRelax knows to launch a fresh one.

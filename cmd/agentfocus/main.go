@@ -61,7 +61,7 @@ func main() {
 	//   /approval -> PermissionRequest (synchronous; uiMgr shows Allow/Deny/Skip)
 	engine := core.New(cfg)
 	src := watcher.NewDeckSource(cfg.HookServerPort, uiMgr, deck.Handler(engine.Status))
-	cards := actuator.NewBrowser([]string{fmt.Sprintf("http://127.0.0.1:%d/deck/", cfg.HookServerPort)})
+	cards := actuator.NewDeck(fmt.Sprintf("http://127.0.0.1:%d/deck/", cfg.HookServerPort))
 	browser := cards
 	if !cfg.DeckEnabled {
 		browser = actuator.NewBrowser(cfg.RelaxURLs)
@@ -73,6 +73,7 @@ func main() {
 	// actual foreground restore.
 	ide := actuator.NewIDE()
 	ide.Title = cfg.IDETitle
+	browser.Origin = ide
 	dispatcher := actuator.NewDispatcher(
 		browser,
 		ui.NewCountdownActuator(uiMgr, ide, 3),

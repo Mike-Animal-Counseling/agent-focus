@@ -4,6 +4,9 @@ package actuator
 
 import "fmt"
 
+func foreground() windowRef       { return windowRef{} }
+func (w windowRef) restore() bool { return false }
+
 // bringToForeground is a no-op stub on non-Windows platforms so the package
 // stays cross-compilable. The real implementation lives in ide_windows.go.
 func bringToForeground(titleSubstr string) error {

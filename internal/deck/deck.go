@@ -1,6 +1,7 @@
 package deck
 
 import (
+	"agentfocus/internal/core"
 	"agentfocus/internal/locale"
 	"embed"
 	"encoding/json"
@@ -15,6 +16,12 @@ var assets embed.FS
 // Only expose the game and aggregate activity. Never expose session IDs,
 // prompts, hook tokens, or an endpoint that can trigger desktop actions.
 func Handler(status func() (int, string, bool)) http.Handler {
+	return Live(func() core.Activity {
+		n, name, enabled := status()
+		return core.Activity{Count: n, Agent: name, Enabled: enabled}
+	})
+}
+func Live(status func() core.Activity) http.Handler {
 	web, _ := fs.Sub(assets, "web")
 	files := http.StripPrefix("/deck", http.FileServerFS(web))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -49,9 +56,12 @@ func Handler(status func() (int, string, bool)) http.Handler {
 				http.Error(w, "Forbidden", 403)
 				return
 			}
-			n, name, enabled := status()
+			snapshot := status()
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]any{"count": n, "agent": name, "enabled": enabled, "language": locale.Code()})
+			json.NewEncoder(w).Encode(struct {
+				core.Activity
+				Language string `json:"language"`
+			}{snapshot, locale.Code()})
 		default:
 			name, ok := strings.CutPrefix(r.URL.Path, "/deck/")
 			if !ok || (name != "" && (!fs.ValidPath(name) || strings.Contains(name, "/") || name == ".")) {

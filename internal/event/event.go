@@ -43,6 +43,7 @@ type Event struct {
 	ThreadID  string
 	TurnID    string
 	Timestamp time.Time
+	Failed    bool
 	// Detail carries optional human-facing context about the event. For
 	// ApprovalRequested it holds the command Codex wants to run, so the
 	// approval popup can show it.

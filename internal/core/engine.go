@@ -10,6 +10,7 @@ import (
 // engine is the default Engine implementation. It holds the current state and
 // delegates each decision to the pure transition function.
 type engine struct {
+	tracker tracker
 	mu      sync.Mutex
 	state   State
 	cfg     config.Config
@@ -37,6 +38,7 @@ func (e *engine) SetEnabled(enabled bool) {
 		e.stopOpening()
 		e.cancelRestore()
 		clear(e.active)
+		clear(e.tracker.since)
 		e.state = Idle
 	}
 	e.mu.Unlock()
@@ -56,12 +58,16 @@ func (e *engine) Process(ev event.Event) []event.Action {
 	switch ev.Kind {
 	case event.SessionStarted:
 		e.cancelRestore()
+		if old, exists := e.active[key]; !exists || old != ev.TurnID || old == "" {
+			e.tracker.record(key, ev)
+		}
 		e.active[key] = ev.TurnID
 	case event.TaskCompleted, event.SessionEnded:
 		turn, exists := e.active[key]
 		if !exists || (ev.Kind == event.TaskCompleted && ev.TurnID != "" && turn != "" && turn != ev.TurnID) {
 			return nil
 		}
+		e.tracker.record(key, ev)
 		delete(e.active, key)
 		if len(e.active) > 0 {
 			return nil

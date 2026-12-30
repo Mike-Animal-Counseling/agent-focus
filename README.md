@@ -6,11 +6,18 @@
 [![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)](https://github.com/Mike-Animal-Counseling/agent-focus)
 
-**Code runs. You play.** Draw a timed activity while Codex, Claude Code or Gemini CLI works. AgentFocus runs in the Windows tray and brings your work window back when the last task finishes.
+**Code runs. You play.** AgentFocus is a Windows tray app that opens a deck of short games while your coding agent works. When the last task finishes, your game pauses and focus returns to your work window.
 
-[![Watch the English demo of AgentFocus](docs/deck.webp)](docs/AgentFocus.mp4)
+[![Draw a foil card, race through Aurora Rally, build a floating island and meet PIP. Click for the 24-second English trailer with sound.](docs/deck.webp)](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.5.0/AgentFocus.mp4)
 
-[Download for Windows](https://github.com/Mike-Animal-Counseling/agent-focus/releases/latest) · [24-second demo with sound](https://github.com/Mike-Animal-Counseling/agent-focus/releases/latest/download/AgentFocus.mp4) · [中文指南](docs/QUICKSTART.zh-CN.md)
+[**Download for Windows**](https://github.com/Mike-Animal-Counseling/agent-focus/releases/latest/download/AgentFocus-Windows.zip) · [Standalone HTML](https://github.com/Mike-Animal-Counseling/agent-focus/releases/latest/download/AgentFocus.html) · [Watch the trailer](docs/AgentFocus.mp4) · [中文指南](docs/QUICKSTART.zh-CN.md)
+
+## What's new in v0.5.0
+
+- **Four 3D games.** Swerve through neon gates in Aurora Rally, steer a ship in Nebula Drift, time your flippers in Pulse Pinball or build a permanent home in Cloud Isles.
+- **396 cards.** Draw a foil, search 124 games across 21 categories, or make your own challenge pack.
+- **Meet PIP.** Feed your companion, unlock new looks and pop PIP into a floating window in supported browsers.
+- **One break across agents.** Track Codex, Claude Code and Gemini CLI together. See a local time estimate and pick up where you left off on the next task.
 
 ## Install
 
@@ -18,7 +25,25 @@
 2. Start **AgentFocus.exe**. Right-click its tray icon and choose **Draw a card** (抽一张休息卡) to try the deck. Chrome opens a dedicated window. If Chrome is unavailable, AgentFocus uses your default browser with limited window control.
 3. Choose **Language** in the tray or use the globe menu on the deck. Switch between **简体中文 · 繁體中文 · English · 日本語** without losing your timer or score. The tray, countdown, deck and new Codex approval prompts share the same preference, saved in `%APPDATA%\AgentFocus\language.txt`. The initial language is Simplified Chinese.
 
-To try the 12 activities without any agent or tray process, open **AgentFocus.html**. The standalone deck stores its own language and collection in the browser.
+To play without a tray process, open **AgentFocus.html**. The standalone deck stores its own language and collection in the browser.
+
+## The 396-card deck
+
+Draw at random or open **Arcade** to choose a game. Browse 124 games across 21 categories, each with three levels (372 game cards), plus 12 original breaks and 12 wild cards. Existing collection IDs and personal bests are preserved. The shuffle avoids the last 20 game families when possible and favors cards you haven't collected.
+
+Search for a game or category, or hit **Shuffle** to draw from just the visible entries. Try landing on the moon, baking bread, running a cargo dock, sliding across ice, herding frogs, protecting a forest from fire, flipping mirrors, running a café or untangling threads. Wild cards combine 12 formats with 16 characters, 16 props and 16 twists. Tap one row to reroll just that ingredient. Copy your draft from the results before leaving it. Drafts are not saved to disk.
+
+## The Waiting Universe
+
+**3D arcade** opens Aurora Rally, Nebula Drift, Pulse Pinball and Cloud Isles. Use the pointer or arrow keys. In Cloud Isles choose a tool, tap a plot and drag to rotate. Islands persist locally.
+
+**My universe** contains a turn-based expedition, a companion, trophies, a card studio and the live task dashboard. Defeat a boss every fifth room, choose upgrades and start again after a defeat. Feed PIP to unlock finishes. In browsers with Document Picture-in-Picture support, open the optional desktop buddy from its panel. Each new work period grants one free strike in an active expedition. Each random draw can trigger weather, supplies, a boss or a secret flight. The five foil tiers N/R/SR/SSR/UR have 49/30/15/5/1 percent odds. No purchases.
+
+Card Studio can export or append a JSON pack of up to 40 challenges built from existing games and levels. Imported names and goals are text only. Review your own text before sharing. Packs, scores, islands and checkpoints stay in the current browser profile. The standalone HTML and the tray profile have separate storage.
+
+The task dashboard shows per-agent counts and estimated time left. The tray keeps up to 64 successful durations in memory and uses the median of runs longer than the elapsed time, preferring the same session after three matching samples. With no samples the estimate starts at one minute. It never sends prompts or session IDs to the deck. Estimates guide the initial time filter and do not control desktop focus.
+
+When the last task ends the game pauses in the reused window. A new work period resumes it. After a reload the 3D games restore scene state, while older games restart the board with the remaining clock and supported arcade score. Writing drafts stay in memory. The manual resume button lets you play outside a task.
 
 ## Connect an agent
 
@@ -35,7 +60,7 @@ Use a unique ID for each concurrent job. Local terminal, IDE and desktop clients
 
 ## What happens during a task
 
-The first prompt opens the deck. Pick a time limit and draw a card for a 30-second to 5-minute game, melody or creative challenge. The time shown belongs to the activity. It does not predict model latency.
+The first prompt opens the deck. The task indicator estimates how much time is left. Each card shows its own play time, from 30 seconds to 5 minutes. Choose a different time limit whenever you like.
 
 Overlapping jobs share the deck. After the last job ends, a three-second countdown returns you to the window that was in front when the first hook arrived. New work cancels the countdown. If the original window is gone, AgentFocus tries the configured title. Windows can restrict focus changes. Pause and resume tracking to clear a stale job after an unexpected client exit.
 
@@ -49,6 +74,7 @@ Use Go 1.27.5 or a newer patched version on Windows.
 git clone https://github.com/Mike-Animal-Counseling/agent-focus.git
 cd agent-focus
 go test ./...
+node --test scripts/arcade.test.cjs
 go vet ./...
 go build -trimpath -ldflags="-H windowsgui" -o AgentFocus.exe ./cmd/agentfocus
 ```

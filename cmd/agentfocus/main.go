@@ -62,7 +62,7 @@ func main() {
 	//   /hook     -> UserPromptSubmit, Stop (fire-and-forget, drive the engine)
 	//   /approval -> PermissionRequest (synchronous; uiMgr shows Allow/Deny/Skip)
 	engine := core.New(cfg)
-	src := watcher.NewDeckSource(cfg.HookServerPort, uiMgr, deck.Handler(engine.Status))
+	src := watcher.NewDeckSource(cfg.HookServerPort, uiMgr, deck.Live(engine.Activity))
 	cards := actuator.NewDeck(fmt.Sprintf("http://127.0.0.1:%d/deck/", cfg.HookServerPort))
 	browser := cards
 	if !cfg.DeckEnabled {

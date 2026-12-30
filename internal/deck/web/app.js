@@ -19,7 +19,8 @@ const original = [
  ['play',120,'零失误局','只点亮起的键，稳住节奏，看看最长连击能到多少。'],
  ['dice',300,'骰子漫画','掷三次骰子，分别决定角色的眼睛、手和脚的数量。把它画出来。']
 ]
-let deck=original
+let deck=original.concat(allExtra()), arcade=null, recent=[]
+try{recent=JSON.parse(localStorage.getItem('af-recent')||'[]').filter(Number.isInteger).slice(-20)}catch{}
 let phase='home',activity=null,liveScore=null,rollText=null,version=0
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 const toy=$('toy'), card=$('card'), primary=$('primary'), stage=$('stage'), game=$('game')
@@ -54,7 +55,11 @@ $('collection').onclick=()=>{
   icon.alt=''
   icon.src=key+'.png'
   const meta=document.createElement('small')
-  meta.textContent=unlocked?duration(seconds):'#'+String(i+1).padStart(2,'0')
+  meta.textContent=unlocked?(isStory(i)?'✦ ':i>=12?tr(levels[gameInfo(i).d])+' · ':'')+duration(seconds):'#'+String(i+1).padStart(2,'0')
+  if(unlocked&&profile.foils[i]){
+   slot.dataset.rank=profile.foils[i]
+   meta.textContent=profile.foils[i]+' · '+meta.textContent
+  }
   slot.append(icon,unlocked?title:t('locked'),meta)
   slot.onclick=()=>{$('album').close();draw(i)}
   shelf.append(slot)
@@ -120,6 +125,10 @@ function display(key,title,duration,num){
  $('num').textContent='✦  '+(num?String(num).padStart(2,'0'):'?')
 }
 function clearGame(){
+ if(timer)saveData("checkpoint",null)
+ if(timekeeper.paused())resumeGame()
+ arcade?.dispose()
+ arcade=null
  $('remaining').hidden=true
  card.removeAttribute('aria-disabled')
  clearInterval(timer)
@@ -148,7 +157,14 @@ function draw(choice){
  busy=true
  clearGame()
  const pool=deck.map((_,i)=>i).filter(i=>i!==previous && deck[i][1]<=limit)
- const next=Number.isInteger(choice)?choice:pool[Math.floor(Math.random()*pool.length)]
+ const family=i=>i>=standardCount||i<12||isStory(i)?i:cardId(gameInfo(i).kind,0)
+ const fresh=pool.filter(i=>!recent.includes(family(i)))
+ const candidates=fresh.length?fresh:pool
+ const unseen=candidates.filter(i=>!collected.has(i))
+ const bag=unseen.length?unseen:candidates
+ const next=Number.isInteger(choice)?choice:bag[pick(bag.length)]
+ recent=[...recent,family(next)].slice(-20)
+ try{localStorage.setItem('af-recent',JSON.stringify(recent))}catch{}
  tone(392)
  if(!reduced)card.animate([
   {transform:'translateZ(10px)'},
@@ -159,6 +175,7 @@ function draw(choice){
  ],{duration:750})
  setTimeout(()=>{
   previous=current=next
+  reveal(next,!Number.isInteger(choice))
   const [key,seconds,title,desc]=deck[next]
   collected.add(next)
   try{localStorage.setItem('af-collection',JSON.stringify([...collected]))}catch{}
@@ -174,6 +191,7 @@ function draw(choice){
  setTimeout(()=>busy=false,reduced?1:750)
 }
 function finish(){
+ endRun()
  clearGame()
  phase='done'
  render()
@@ -191,15 +209,24 @@ function begin(){
  liveScore=rollText=null
  card.setAttribute('aria-disabled','true')
  render()
- end=Date.now()+seconds*1000
+ end=timekeeper.now()+(restore?.left||seconds)*1000
+ let lastSave=timekeeper.now()
  function tick(){
-  const left=Math.ceil((end-Date.now())/1000)
+  if(timekeeper.paused())return
+  if(timekeeper.now()-lastSave>3000){checkpoint();lastSave=timekeeper.now()}
+  const left=Math.ceil((end-timekeeper.now())/1000)
   if(left<=0)return finish()
   $('remaining').value=left
   $('headline').textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0')
  }
  tick()
  timer=setInterval(tick,200)
+ if(current>=12){
+  game.hidden=true
+  arcade=isStory(current)?mountStory(current):mountArcade(current)
+  checkpoint()
+  return
+ }
  game.hidden=key==='snap'
  function control(text,click){
   const b=document.createElement('button')
@@ -254,6 +281,7 @@ function begin(){
 primary.onclick=begin
 card.onclick=e=>{if(!timer&&(!drag||!e.detail))begin();drag=false}
 document.addEventListener('keydown',e=>{
+ if(arcade)return
  if(!timer||$('album').open||e.repeat||e.ctrlKey||e.altKey||e.metaKey||!/^[1-4]$/.test(e.key))return
  if(!['beat','play'].includes(deck[current][0]))return
  const key=game.children[Number(e.key)-1]
@@ -262,13 +290,18 @@ document.addEventListener('keydown',e=>{
 })
 $('again').onclick=draw
 $('reset').onclick=reset
+$('browse').onclick=browse
+$('exitLibrary').onclick=()=>$('library').close()
 
 function renderStatus(){
  if(!activity){$('status').textContent=t('free');return}
  const {agent,count,enabled,offline}=activity
  $('status').textContent=offline?t('offline'):!enabled?t('pause'):count?agent+' · '+(count>1?t('tasks',count):t('active')):t('idle')
+ const left=Math.max(0,...Object.values(activity.agents||{}).map(v=>v.seconds))
+ if(count&&left)$('status').textContent+=' · ≈ '+left+'s'
 }
 function render(){
+ universeUI()
  document.documentElement.lang=lang
  document.title='AgentFocus · '+t('title')
  $('language').value=lang
@@ -278,12 +311,18 @@ function render(){
  $('close').setAttribute('aria-label',t('close'))
  $('remaining').setAttribute('aria-label',t('remaining'))
  $('limits').setAttribute('aria-label',t('budget'))
- Array.from($('limits').children).forEach((b,i)=>b.textContent=t(['any','half','one','three'][i]))
+ Array.from($('limits').children).forEach((b,i)=>b.textContent=i===3?duration(120):t(['any','half','one','two','three'][i]))
  $('again').textContent=t('again')
  updateSound()
  updateCount()
  renderStatus()
- deck=lang==='zh-CN'?original:original.map(([key,seconds],i)=>[key,seconds,...cards[lang][i]])
+ deck=(lang==='zh-CN'?original:original.map(([key,seconds],i)=>[key,seconds,...cards[lang][i]])).concat(allExtra())
+ $('browse').textContent=say('browse')+' · '+games.length
+ $('draft').hidden=phase!=='done'||!isStory(current)||!$('draft').value
+ $('draft').setAttribute('aria-label',oddTitle())
+ $('browse').hidden=phase!=='home'
+ $('exitLibrary').setAttribute('aria-label',t('close'))
+ $('library').setAttribute('aria-label',say('browse'))
  if($('album').open)$('collection').onclick()
  const action={home:'draw',ready:'start',playing:'finish',done:'replay'}[phase]
  primary.textContent=t(action)
@@ -299,6 +338,11 @@ function render(){
  }
  const [key,seconds,title,desc]=deck[current]
  display(key,title,t('estimate',duration(seconds)),current+1)
+ if(isStory(current))$('type').textContent='✦  '+oddTitle()
+ else if(current>=12){
+  const {kind,d}=gameInfo(current)
+  $('type').textContent=games[kind][1]+'  '+tr(levels[d])
+ }
  if(phase==='done'){
   $('headline').textContent=t('done')
   $('copy').textContent=summary?t(...summary):t('saved')
@@ -311,6 +355,7 @@ function render(){
   $('copy').textContent=liveScore?t(...liveScore):desc
   card.setAttribute('aria-label',t('playing',title))
   $('hint').textContent=t(key==='play'||key==='beat'?'playHint':'rotate')
+  if(current>=12){arcade?.refresh();return}
   if(key==='dice'&&game.children.length){
    game.firstChild.textContent=t('roll')
    if(rollText&&current!==11)game.lastChild.textContent=t(...rollText)
@@ -346,10 +391,13 @@ async function sync(){
  try{
   const response=await fetch('state',{headers:{'X-Deck':'1'},signal:AbortSignal.timeout(2000)})
   activity=await response.json()
+  onActivity(activity)
   if(request===version&&!$('language').disabled&&languages.includes(activity.language)&&lang!==activity.language)applyLanguage(activity.language)
  }catch{activity={offline:true}}
  renderStatus()
+ if($('hub').open&&tab==='agents')dashboard()
  setTimeout(sync,document.hidden?5000:1200)
 }
+connectHub()
 render()
 if(connected)sync()

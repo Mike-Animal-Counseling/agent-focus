@@ -283,6 +283,7 @@ func parseHookPayload(data []byte) (event.Event, bool) {
 		return ev, true
 	case "Stop", "AfterAgent", "SessionEnd", "StopFailure", "stop":
 		ev.Kind = event.TaskCompleted
+		ev.Failed = p.HookEventName == "StopFailure"
 		return ev, true
 	default:
 		// PermissionRequest is handled synchronously by /approval, not here, so

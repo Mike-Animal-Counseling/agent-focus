@@ -3,7 +3,10 @@
 // or actuator implementations — so the policy stays isolated and testable.
 package core
 
-import "agentfocus/internal/event"
+import (
+	"agentfocus/internal/event"
+	"time"
+)
 
 // Engine consumes events and decides which actions to take.
 type Engine interface {
@@ -12,6 +15,8 @@ type Engine interface {
 	Process(e event.Event) []event.Action
 	Status() (int, string, bool)
 	Activity() Activity
+	Expire(time.Time, time.Duration) int
+	Configure(bool, bool)
 	// SetEnabled toggles the engine. When disabled, Process returns no
 	// actions (AgentFocus is "paused"). Safe for concurrent use with Process.
 	SetEnabled(enabled bool)

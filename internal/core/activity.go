@@ -11,6 +11,7 @@ type sample struct {
 	seconds int
 }
 type AgentStats struct {
+	Waiting   int  `json:"waiting,omitempty"`
 	Active    int  `json:"active"`
 	Completed int  `json:"completed"`
 	Failed    bool `json:"failed"`
@@ -18,6 +19,7 @@ type AgentStats struct {
 	Samples   int  `json:"samples"`
 }
 type Activity struct {
+	Limit      int                   `json:"limit,omitempty"`
 	Count      int                   `json:"count"`
 	Agent      string                `json:"agent"`
 	Enabled    bool                  `json:"enabled"`
@@ -105,6 +107,11 @@ func (e *engine) Activity() Activity {
 			a.Samples = len(group)
 		}
 		out.Agents[name] = a
+	}
+	for k := range e.permissions {
+		a := out.Agents[k[0]]
+		a.Waiting++
+		out.Agents[k[0]] = a
 	}
 	return out
 }

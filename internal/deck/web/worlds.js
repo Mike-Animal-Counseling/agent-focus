@@ -193,7 +193,7 @@ function physics(mode,d,board,done,animate){
  const c=canvas.getContext('2d')
  c.scale(2,2)
  const gold='#ffca79',mint='#78f6d6',purple='#b9a5ff',pink='#ff819c'
- const stars=range(54).map(()=>[pick(420),pick(320),.4+Math.random()])
+ const stars=range(54).map(()=>[pick(420),pick(320),.4+(typeof journal==='undefined'?Math.random():journal.random())])
  const sky=c.createLinearGradient(0,0,420,320)
  sky.addColorStop(0,'#181637');sky.addColorStop(1,'#392161')
  const circle=(x,y,r,color)=>{
@@ -209,7 +209,7 @@ function physics(mode,d,board,done,animate){
  let x=50,y=258,vx=0,vy=0,time=0,active=false,finished=false
  let target=275+pick(90),radius=44-d*8,angle=0,speed=2+d*.6,bounces=0,held=0
  const gravity=435,omega=1.8+d*.22
- if(mode===1)target=Math.random()*Math.PI*2
+ if(mode===1)target=(typeof journal==='undefined'?Math.random():journal.random())*Math.PI*2
  if(mode===2){x=80;y=150}
  if(mode===3){x=210;y=38}
  if(mode===4){x=100;y=180}

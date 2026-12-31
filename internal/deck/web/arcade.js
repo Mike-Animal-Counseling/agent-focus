@@ -55,7 +55,7 @@ function gameInfo(id){
 function high(id){
  try{return Number(localStorage.getItem('af-best-'+id))||0}catch{return 0}
 }
-const pick=n=>Math.floor(Math.random()*n)
+const pick=n=>Math.floor((typeof journal==='undefined'?Math.random():journal.random())*n)
 const range=n=>Array.from({length:n},(_,i)=>i)
 function shuffle(list){
  const a=[...list]
@@ -143,7 +143,7 @@ function mountArcade(id){
  const tools=$('controls')
  const points=$('score')
  const listeners=new AbortController()
- let score=restore?.score||0, record=high(id),nextFrame,expires=[],busyRound=false,paint=()=>{},message=()=>'',keyHandler
+ let score=typeof journal==="undefined"?(restore?.score||0):journal.initial, record=high(id),nextFrame,expires=[],busyRound=false,paint=()=>{},message=()=>'',keyHandler
  const later=(fn,ms)=>{
   const task=timekeeper.delay(()=>{expires=expires.filter(x=>x!==task);fn()},ms)
   expires.push(task)
@@ -163,7 +163,7 @@ function mountArcade(id){
   }
   summary=['arc_result',score,record]
   tone(n>0?540+score%7*40:128,.12)
-  if(!reduced)points.animate([{color:n>0?'#68ffcd':'#ff859d',transform:'scale(1.12)'},{transform:'none'}],{duration:240})
+  if(!reduced&&!journal.playing)points.animate([{color:n>0?'#68ffcd':'#ff859d',transform:'scale(1.12)'},{transform:'none'}],{duration:240})
   refresh()
  }
  function button(parent,text,fn,cls=''){
@@ -583,7 +583,7 @@ function mountArcade(id){
    }
    click=()=>{
     const ok=Math.cos(angle-goal)>=Math.cos(margin)
-    if(ok){dir*=-1;goal=angle+dir*(1.3+Math.random()*3)}
+    if(ok){dir*=-1;goal=angle+dir*(1.3+(typeof journal==='undefined'?Math.random():journal.random())*3)}
     award(ok?1:-1)
    }
   }else if(k===3){

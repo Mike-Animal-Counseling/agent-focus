@@ -99,6 +99,7 @@ stage.onpointermove=e=>{
 }
 stage.onpointerleave=()=>tilt(0,0)
 function tone(freq,d=.22){
+ if(journal.playing)return
  if(muted)return
  try{
   context ||= new AudioContext()
@@ -125,6 +126,7 @@ function display(key,title,duration,num){
  $('num').textContent='✦  '+(num?String(num).padStart(2,'0'):'?')
 }
 function clearGame(){
+ journal.stop()
  if(timer)saveData("checkpoint",null)
  if(timekeeper.paused())resumeGame()
  arcade?.dispose()
@@ -221,9 +223,11 @@ function begin(){
  }
  tick()
  timer=setInterval(tick,200)
+ journal.start(restore)
  if(current>=12){
   game.hidden=true
   arcade=isStory(current)?mountStory(current):mountArcade(current)
+  journal.finish()
   checkpoint()
   return
  }
@@ -243,7 +247,7 @@ function begin(){
   }))
  }
  if(key==='play'){
-  let target=Math.floor(Math.random()*4), score=0,best=0
+  let target=Math.floor(journal.random()*4), score=0,best=0
   function light(){
    Array.from(game.children).forEach((b,i)=>b.classList.toggle('lit',i===target))
   }
@@ -251,7 +255,7 @@ function begin(){
    if(i===target){
     score++
     best=Math.max(score,best)
-    target=(target+1+Math.floor(Math.random()*3))%4
+    target=(target+1+Math.floor(journal.random()*3))%4
     light()
     tone(440+score*12)
    }else{score=0;tone(110)}
@@ -265,7 +269,7 @@ function begin(){
   let points=0
   const results=[]
   control(t('roll'),()=>{
-   const roll=1+Math.floor(Math.random()*6)
+   const roll=1+Math.floor(journal.random()*6)
    results.push(roll)
    if(current===3?roll===6:roll%2===0)points++
    rollText=['points',roll,points]
@@ -277,6 +281,8 @@ function begin(){
   const result=document.createElement('b')
   game.append(result)
  }
+ journal.finish()
+ checkpoint()
 }
 primary.onclick=begin
 card.onclick=e=>{if(!timer&&(!drag||!e.detail))begin();drag=false}

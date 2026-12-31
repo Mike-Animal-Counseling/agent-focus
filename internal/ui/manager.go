@@ -65,6 +65,9 @@ func (m *Manager) Countdown(seconds int, cancel <-chan struct{}) {
 
 // Approve implements watcher.Approver: shows the approval dialog for command and
 // returns the decision as "allow", "deny", or "skip".
+func (m *Manager) ApproveAgent(agent, command string) string {
+	return string(m.RequestApproval(ApprovalRequest{Agent: agent, Command: command}))
+}
 func (m *Manager) Approve(command string) string {
 	return string(m.RequestApproval(ApprovalRequest{Command: command}))
 }

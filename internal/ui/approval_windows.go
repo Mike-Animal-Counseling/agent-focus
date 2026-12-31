@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"log"
 	"runtime"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -64,6 +65,23 @@ func showApprovalDialog(req ApprovalRequest) Decision {
 	// Keep all UTF-16 strings alive for the duration of the call.
 	title := mustUTF16("AgentFocus")
 	labels := locale.Current()
+	if req.Agent != "" {
+		labels.Prompt = strings.ReplaceAll(labels.Prompt, "Codex", req.Agent)
+		labels.Command = strings.ReplaceAll(labels.Command, "Codex", req.Agent)
+		labels.SkipHint = strings.ReplaceAll(labels.SkipHint, "Codex", req.Agent)
+	}
+	if req.Agent == "Gemini CLI" {
+		labels.Prompt = "Gemini CLI · BeforeTool"
+		labels.Allow, labels.SkipHint = "Continue", "Continue or Skip leaves the decision to Gemini CLI. Deny blocks this call."
+		switch locale.Code() {
+		case "zh-CN":
+			labels.Allow, labels.SkipHint = "继续检查", "继续检查或跳过均交给 Gemini CLI 正常授权。拒绝会阻止本次调用。"
+		case "zh-TW":
+			labels.Allow, labels.SkipHint = "繼續檢查", "繼續檢查或略過均交給 Gemini CLI 正常授權。拒絕會阻擋本次呼叫。"
+		case "ja":
+			labels.Allow, labels.SkipHint = "確認を続ける", "続行またはスキップで Gemini CLI の通常の確認に戻ります。拒否すると今回の実行を止めます。"
+		}
+	}
 	instruction := mustUTF16(labels.Prompt)
 	content := mustUTF16(buildContent(req.Command, labels))
 	allow := mustUTF16(labels.Allow)
@@ -83,11 +101,11 @@ func showApprovalDialog(req ApprovalRequest) Decision {
 	// dwCommonButtons (24) zero
 	putPtr(cfg, 28, title) // pszWindowTitle
 	// pszMainIcon (36) zero
-	putPtr(cfg, 44, instruction)                             // pszMainInstruction
-	putPtr(cfg, 52, content)                                 // pszContent
-	putU32(cfg, 60, uint32(len(ids)))                        // cButtons
-	putRaw(cfg, 64, uintptr(unsafe.Pointer(&btnBuf[0])))     // pButtons
-	binary.LittleEndian.PutUint32(cfg[72:], uint32(idAllow)) // nDefaultButton
+	putPtr(cfg, 44, instruction)                            // pszMainInstruction
+	putPtr(cfg, 52, content)                                // pszContent
+	putU32(cfg, 60, uint32(len(ids)))                       // cButtons
+	putRaw(cfg, 64, uintptr(unsafe.Pointer(&btnBuf[0])))    // pButtons
+	binary.LittleEndian.PutUint32(cfg[72:], uint32(idSkip)) // nDefaultButton
 	// remaining fields (radio buttons, verification, expanded, footer,
 	// callback, cxWidth) left zero.
 

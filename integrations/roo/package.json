@@ -1,0 +1,16 @@
+{
+ "name":"agentfocus-roo",
+ "displayName":"AgentFocus for Roo Code",
+ "description":"Forward local Roo Code activity to AgentFocus on Windows.",
+ "version":"0.7.0",
+ "publisher":"agentfocus",
+ "license":"MIT",
+ "engines":{"vscode":"^1.85.0"},
+ "extensionKind":["workspace"],
+ "main":"./extension.cjs",
+ "activationEvents":["onStartupFinished"],
+ "capabilities":{"untrustedWorkspaces":{"supported":false},"virtualWorkspaces":{"supported":false}},
+ "contributes":{"configuration":{"title":"AgentFocus","properties":{
+  "agentfocus.executable":{"type":"string","default":"","scope":"application","description":"Absolute path to AgentFocus.exe. Defaults to the current user installation."}
+ }}}
+}

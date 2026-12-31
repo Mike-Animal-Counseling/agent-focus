@@ -1,6 +1,7 @@
 package watcher
 
 import (
+	"agentfocus/internal/agents"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -10,9 +11,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"agentfocus/internal/event"
 )
@@ -62,20 +66,36 @@ func NewDeckSource(port int, approver Approver, page http.Handler) Source {
 func (h *httpSource) Events() <-chan event.Event { return h.out }
 
 func (h *httpSource) Start(ctx context.Context) {
+	if err := h.StartChecked(ctx); err != nil {
+		log.Printf("hook startup failed: %v", err)
+	}
+}
+func (h *httpSource) StartChecked(ctx context.Context) error {
+	// Reserve the port before changing credentials used by an existing instance.
+	ln, err := net.Listen("tcp", h.addr)
+	if err != nil {
+		close(h.out)
+		close(h.done)
+		return err
+	}
 	ctx, h.cancel = context.WithCancel(ctx)
 	h.ctx = ctx
 	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
 		close(h.out)
 		close(h.done)
-		return
+		ln.Close()
+		h.cancel()
+		return err
 	}
 	h.token = hex.EncodeToString(token)
 	if err := writeHookToken(h.token); err != nil {
 		log.Print("[watcher] cannot create private hook authentication file")
 		close(h.out)
 		close(h.done)
-		return
+		ln.Close()
+		h.cancel()
+		return err
 	}
 	h.active = make(chan struct{}, 16)
 
@@ -84,12 +104,13 @@ func (h *httpSource) Start(ctx context.Context) {
 	mux.HandleFunc("/approval", h.handleApproval)
 	h.server = &http.Server{Addr: h.addr, Handler: h.routes(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Minute, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
 
-	go h.serve(ctx)
+	go h.serve(ctx, ln)
+	return nil
 }
 
 // serve runs the HTTP server and shuts it down when the context is cancelled.
 // It closes the output channel and done channel when finished.
-func (h *httpSource) serve(ctx context.Context) {
+func (h *httpSource) serve(ctx context.Context, ln net.Listener) {
 	defer close(h.out)
 	defer close(h.done)
 
@@ -102,7 +123,7 @@ func (h *httpSource) serve(ctx context.Context) {
 	}()
 
 	log.Printf("[watcher] hook HTTP server listening on http://%s/hook", h.addr)
-	if err := h.server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := h.server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Printf("[watcher] hook HTTP server error: %v", err)
 	}
 }
@@ -165,18 +186,27 @@ func (h *httpSource) handleApproval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	command := ""
-	if p, ok := parseHookPayloadRaw(body); ok {
-		command = p.ToolInput.Command
-	}
-
-	if command == "" || len(command) > 8192 {
+	p, ok := parseHookPayloadRaw(body)
+	command := p.ToolInput.Command
+	invalid := strings.IndexFunc(command, func(c rune) bool {
+		return (unicode.IsControl(c) && c != '\n' && c != '\t') || unicode.Is(unicode.Cf, c) || c == utf8.RuneError
+	}) >= 0
+	if !ok || invalid || strings.TrimSpace(command) == "" || len(command) > 8192 {
 		http.Error(w, "Invalid command", http.StatusBadRequest)
 		return
 	}
 	decision := "skip"
-	if h.approver != nil {
-		decision = h.approver.Approve(command)
+	if p.Agent == "" || p.Agent == "codex" {
+		if h.approver != nil {
+			decision = h.approver.Approve(command)
+		}
+	} else if a, ok := h.approver.(interface{ ApproveAgent(string, string) string }); ok && p.SessionID != "" && len(p.SessionID) <= 512 {
+		switch {
+		case p.Agent == "claude" && p.HookEventName == "PermissionRequest" && p.ToolName == "Bash":
+			decision = a.ApproveAgent("Claude Code", command)
+		case p.Agent == "gemini" && p.HookEventName == "BeforeTool" && p.ToolName == "run_shell_command":
+			decision = a.ApproveAgent("Gemini CLI", command)
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -266,8 +296,8 @@ func parseHookPayload(data []byte) (event.Event, bool) {
 		return event.Event{}, false
 	}
 
-	name := map[string]string{"": "Codex", "codex": "Codex", "claude": "Claude Code", "gemini": "Gemini CLI", "generic": "Agent"}[p.Agent]
-	if name == "" || (p.Agent != "" && p.SessionID == "") {
+	name := agents.Name(p.Agent)
+	if len(p.SessionID) > 512 || name == "" || (p.Agent != "" && p.SessionID == "") {
 		return event.Event{}, false
 	}
 	ev := event.Event{Agent: name,
@@ -277,6 +307,21 @@ func parseHookPayload(data []byte) (event.Event, bool) {
 	}
 
 	switch p.HookEventName {
+	case "waiting", "resolved":
+		if p.Agent == "" || p.SessionID == "" {
+			return event.Event{}, false
+		}
+		ev.Kind = event.PermissionPending
+		if p.HookEventName == "resolved" {
+			ev.Kind = event.PermissionResolved
+		}
+		return ev, true
+	case "heartbeat":
+		if p.SessionID == "" {
+			return event.Event{}, false
+		}
+		ev.Kind = event.Heartbeat
+		return ev, true
 	case "UserPromptSubmit", "BeforeAgent", "start":
 		// Turn-level "start": each submitted prompt opens the relax surface.
 		ev.Kind = event.SessionStarted

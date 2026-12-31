@@ -11,12 +11,12 @@
 #
 # Encoding: read and forward raw UTF-8 BYTES. On zh-CN Windows the default is
 # GBK; decoding then re-encoding corrupts the Chinese `description` and breaks the
-# JSON. We only decode a copy to read the ASCII event name.
+# JSON. Decode a copy to read the top-level event name.
 #
 # Must never fail or hang Codex unexpectedly: errors are swallowed and we exit 0.
 # (The long block on /approval is intentional; timeout is set high in config.toml.)
 
-$ErrorActionPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Stop'
 
 $bytes = $null
 try {
@@ -30,6 +30,15 @@ if (-not $bytes -or $bytes.Length -eq 0) { exit 0 }
 
 if ($bytes.Length -gt 65536) { exit 0 }
 try {
+    $port = 27182
+    $configPath = Join-Path $env:APPDATA 'AgentFocus/config.json'
+    if (Test-Path -LiteralPath $configPath) {
+        $configured = (ConvertFrom-Json ([IO.File]::ReadAllText($configPath))).hookServerPort
+        if ($null -ne $configured) {
+            if (($configured -isnot [int] -and $configured -isnot [long]) -or $configured -lt 1 -or $configured -gt 65535) { exit 0 }
+            $port = $configured
+        }
+    }
     $hookTokenPath = Join-Path $env:APPDATA 'AgentFocus/auth/hook.token'
     $hookToken = [System.IO.File]::ReadAllText($hookTokenPath).Trim()
     if ($hookToken -notmatch '^[a-f0-9]{64}$') { exit 0 }
@@ -38,11 +47,14 @@ try {
 
 $text = [System.Text.Encoding]::UTF8.GetString($bytes)
 
-if ($text -match '"hook_event_name"\s*:\s*"PermissionRequest"') {
+try { $payload = ConvertFrom-Json -InputObject $text -ErrorAction Stop } catch { exit 0 }
+if ($payload.agent -and $payload.agent -ne 'codex') { exit 0 }
+if ($payload.hook_event_name -ceq 'PermissionRequest') {
     # Synchronous: ask AgentFocus, block for the user's decision.
     try {
         $resp = Invoke-WebRequest `
-            -Uri 'http://127.0.0.1:27182/approval' `
+            -MaximumRedirection 0 `
+            -Uri "http://127.0.0.1:$port/approval" `
             -Method Post `
             -Headers $hookHeaders `
             -ContentType 'application/json; charset=utf-8' `
@@ -67,7 +79,8 @@ if ($text -match '"hook_event_name"\s*:\s*"PermissionRequest"') {
 # Non-PermissionRequest: fire-and-forget to /hook.
 try {
     Invoke-WebRequest `
-        -Uri 'http://127.0.0.1:27182/hook' `
+        -MaximumRedirection 0 `
+        -Uri "http://127.0.0.1:$port/hook" `
         -Method Post `
             -Headers $hookHeaders `
         -ContentType 'application/json; charset=utf-8' `

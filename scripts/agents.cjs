@@ -4,8 +4,8 @@ const path = require('node:path')
 const os = require('node:os')
 const assert = require('node:assert/strict')
 const integrations = {
-  claude: ['.claude', 'UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd'],
-  gemini: ['.gemini', 'BeforeAgent', 'AfterAgent', 'SessionEnd']
+  claude: ['.claude', 'UserPromptSubmit','PermissionRequest', 'Stop', 'StopFailure', 'SessionEnd'],
+  gemini: ['.gemini', 'BeforeAgent','BeforeTool', 'AfterAgent', 'SessionEnd']
 }
 
 function update(settings, agent, executable, remove) {
@@ -17,13 +17,15 @@ function update(settings, agent, executable, remove) {
   if (/["$%!`\r\n]/.test(file)) throw Error('Move AgentFocus to a path without shell substitutions')
   const command = '"'+file+'" -hook '+agent
   for (const event of integrations[agent].slice(1)) {
+    const matcher = {PermissionRequest:'^Bash$',BeforeTool:'^run_shell_command$'}[event]
+    const cmd = command + (matcher ? ' review' : '')
     const groups = hooks[event] ?? []
     assert(Array.isArray(groups))
     const rest = groups.filter(group => {
       const entry = group.hooks?.[0]
-      return !(group.hooks?.length === 1 && entry.type === 'command' && entry.command === command && !group.matcher)
+      return !(group.hooks?.length === 1 && entry.type === 'command' && entry.command === cmd && group.matcher===matcher)
     })
-    if (!remove) rest.push({hooks:[{type:'command',command,timeout:agent==='gemini'?5000:5}]})
+    if (!remove) rest.push({...(matcher ? {matcher} : {}),hooks:[{type:'command',command:cmd,timeout:(agent==='gemini'?5000:5)*(matcher?24:1)}]})
     if (rest.length) hooks[event]=rest
     else delete hooks[event]
   }

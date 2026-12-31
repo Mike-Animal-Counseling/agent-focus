@@ -1,0 +1,237 @@
+package updater
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+var Publisher string // SHA-256 of the pinned publisher certificate, set at build time
+const project = "Mike-Animal-Counseling/agent-focus"
+const verifyScript = "$ErrorActionPreference='Stop';$s=Get-AuthenticodeSignature -LiteralPath $env:AF_BINARY;if($s.Status -ne 'Valid' -or !$s.TimeStamperCertificate){exit 1};$h=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($s.SignerCertificate.RawData)).Replace('-','');if($h -ne $env:AF_PUBLISHER){exit 2}"
+
+func Trusted(file string) bool {
+	if len(Publisher) != 64 || !filepath.IsAbs(file) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", verifyScript)
+	cmd.Env = append(os.Environ(), "AF_BINARY="+file, "AF_PUBLISHER="+Publisher)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return cmd.Run() == nil
+}
+func permitted(u *url.URL) bool {
+	if u.Scheme != "https" || u.User != nil {
+		return false
+	}
+	switch u.Host {
+	case "api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com":
+		return true
+	}
+	return false
+}
+func fetch(ctx context.Context, raw string, cap int64) ([]byte, error) {
+	c := http.Client{Timeout: 90 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if !permitted(req.URL) || len(via) > 4 {
+			return invalid
+		}
+		return nil
+	}}
+	req, e := http.NewRequestWithContext(ctx, "GET", raw, nil)
+	if e != nil || !permitted(req.URL) {
+		return nil, invalid
+	}
+	r, e := c.Do(req)
+	if e != nil {
+		return nil, e
+	}
+	defer r.Body.Close()
+	if r.StatusCode != 200 {
+		return nil, invalid
+	}
+	data, e := io.ReadAll(io.LimitReader(r.Body, cap+1))
+	if int64(len(data)) > cap {
+		return nil, invalid
+	}
+	return data, e
+}
+
+type asset struct{ Name, Digest string }
+
+func matches(data []byte, digest string) bool {
+	return fmt.Sprintf("sha256:%x", sha256.Sum256(data)) == digest
+}
+func Check(ctx context.Context, exe, current string) (string, error) {
+	if !Trusted(exe) {
+		return "preview", nil
+	}
+	raw, e := fetch(ctx, "https://api.github.com/repos/"+project+"/releases/latest", 1<<20)
+	if e != nil {
+		return "", e
+	}
+	var r struct {
+		Tag               string `json:"tag_name"`
+		Assets            []asset
+		Draft, Prerelease bool
+	}
+	if json.Unmarshal(raw, &r) != nil || r.Draft || r.Prerelease {
+		return "", invalid
+	}
+	if !newer(r.Tag, current) {
+		return "current", nil
+	}
+	base := "https://github.com/" + project + "/releases/download/" + r.Tag + "/"
+	var digest, delta string
+	name := "from-v" + current + ".afd"
+	for _, a := range r.Assets {
+		if a.Name == "AgentFocus.exe" {
+			digest = a.Digest
+		}
+		if a.Name == name {
+			delta = a.Digest
+		}
+	}
+	if !strings.HasPrefix(digest, "sha256:") {
+		return "", invalid
+	}
+	var data []byte
+	if delta != "" {
+		if patch, e := fetch(ctx, base+name, limit); e == nil && matches(patch, delta) {
+			if old, e := os.ReadFile(exe); e == nil {
+				data, _ = Apply(old, patch)
+			}
+		}
+	}
+	if !matches(data, digest) {
+		data, e = fetch(ctx, base+"AgentFocus.exe", limit)
+		if e != nil || !matches(data, digest) {
+			return "", invalid
+		}
+	}
+	path := exe + ".next.exe"
+	f, e := os.CreateTemp(filepath.Dir(exe), ".af-stage-*.exe")
+	if e != nil {
+		return "", e
+	}
+	defer os.Remove(f.Name())
+	_, e = f.Write(data)
+	closeErr := f.Close()
+	if e != nil || closeErr != nil || !Trusted(f.Name()) {
+		return "", invalid
+	}
+	if e = os.Rename(f.Name(), path); e != nil {
+		return "", e
+	}
+	if e = os.WriteFile(path+".pending", []byte(digest), 0600); e != nil {
+		return "", e
+	}
+	return "staged", nil
+}
+
+// Only the installed executable may replace itself. The staged binary acts
+// as the helper while Windows holds the previous image open.
+func Launch(exe string) bool {
+	next := exe + ".next.exe"
+	if _, e := os.Stat(next); e != nil || !Trusted(exe) || !Trusted(next) {
+		return false
+	}
+	if _, err := os.Stat(exe + ".previous"); !os.IsNotExist(err) {
+		return false
+	}
+	old, e1 := os.ReadFile(exe)
+	staged, e2 := os.ReadFile(next)
+	if e1 != nil || e2 != nil {
+		return false
+	}
+	pending := next + ".pending"
+	digest, err := os.ReadFile(pending)
+	if err != nil || !matches(staged, string(digest)) {
+		return false
+	}
+	if sha256.Sum256(old) == sha256.Sum256(staged) {
+		_ = os.Remove(pending)
+		_ = os.Remove(next)
+		return false
+	}
+	return exec.Command(next, "-apply").Start() == nil
+}
+func Install(dir string) error {
+	exe := filepath.Join(dir, "AgentFocus.exe")
+	self, e := os.Executable()
+	if e != nil || !strings.EqualFold(self, exe+".next.exe") || !Trusted(self) || !Trusted(exe) {
+		return invalid
+	}
+	pending := self + ".pending"
+	digest, err := os.ReadFile(pending)
+	src, readErr := os.ReadFile(self)
+	if err != nil || readErr != nil || !matches(src, string(digest)) || os.Remove(pending) != nil {
+		return invalid
+	}
+	return swap(exe, src, Trusted, func(arg string) *exec.Cmd { return exec.Command(exe, arg) })
+}
+func swap(exe string, src []byte, verify func(string) bool, command func(string) *exec.Cmd) error {
+	backup := exe + ".previous"
+	var e error
+	if _, e = os.Stat(backup); e == nil {
+		return invalid
+	}
+	for i := 0; i < 80; i++ {
+		if e = os.Rename(exe, backup); e == nil {
+			break
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	if e != nil {
+		return e
+	}
+	restore := func() error {
+		if e := os.Rename(backup, exe); e != nil {
+			return e
+		}
+		return command("-rollback").Start()
+	}
+
+	f, e := os.OpenFile(exe, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
+	if e != nil {
+		return restore()
+	}
+	_, e = f.Write(src)
+	ce := f.Close()
+	if e != nil || ce != nil || !verify(exe) {
+		return restore()
+	}
+	marker := exe + ".ready"
+	_ = os.Remove(marker)
+	child := command("-verify-start")
+	if e = child.Start(); e != nil {
+		return restore()
+	}
+	done := make(chan error, 1)
+	go func() { done <- child.Wait() }()
+	for i := 0; i < 120; i++ {
+		select {
+		case <-done:
+			return restore()
+		case <-time.After(250 * time.Millisecond):
+		}
+		if _, e = os.Stat(marker); e == nil {
+			_ = os.Remove(marker)
+			_ = os.Remove(backup)
+			return nil
+		}
+	}
+	_ = child.Process.Kill()
+	<-done
+	return restore()
+}

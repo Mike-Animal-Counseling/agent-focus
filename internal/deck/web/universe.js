@@ -21,14 +21,33 @@ const timekeeper=(()=>{
  let frozen=null,lost=0
  const now=()=>(frozen??performance.now())-lost
  const schedule=item=>{
-  item.handle=setTimeout(()=>{waits.delete(item);item.fn()},Math.max(0,item.due-now()))
+  item.handle=setTimeout(()=>{waits.delete(item);if(typeof journal!=='undefined')journal.record('d');item.fn()},Math.max(0,item.due-now()))
  }
  function delay(fn,ms){
   const item={fn,due:now()+ms}
   waits.set(item,true);if(frozen===null)schedule(item);return item
  }
  function cancel(item){if(!item)return;clearTimeout(item.handle);waits.delete(item);cancelAnimationFrame(item.frame);frames.delete(item)}
- function start(item){item.frame=requestAnimationFrame(()=>{frames.delete(item);item.fn(now())})}
+ const eco=typeof location!=='undefined'&&location.search?.includes('eco=1')
+ let lastFrame=-Infinity
+ function start(item){item.frame=requestAnimationFrame(()=>{
+  if(eco&&now()-lastFrame<32)return start(item)
+  lastFrame=now()
+  frames.delete(item)
+  if(typeof journal!=='undefined')journal.record('f')
+  item.fn(lastFrame)
+ })}
+ function step(t,type){
+  frozen=t+lost
+  if(type==='f'){
+   const i=frames.keys().next().value
+   if(i){frames.delete(i);i.fn(t)}
+  }
+  if(type==='d'){
+   const i=Array.from(waits.keys()).sort((a,b)=>a.due-b.due)[0]
+   if(i){waits.delete(i);i.fn()}
+  }
+ }
  function frame(fn){const item={fn};frames.set(item,true);if(frozen===null)start(item);return item}
  function pause(){
   if(frozen!==null)return
@@ -41,7 +60,7 @@ const timekeeper=(()=>{
   lost+=performance.now()-frozen;frozen=null
   waits.forEach((_,i)=>schedule(i));frames.forEach((_,i)=>start(i))
  }
- return {now,delay,frame,cancel,pause,resume,paused:()=>frozen!==null}
+ return {step,now,delay,frame,cancel,pause,resume,paused:()=>frozen!==null}
 })()
 const U={
  hub:'我的宇宙|我的宇宙|My universe|マイ宇宙',three:'3D 乐园|3D 樂園|3D arcade|3D 広場',
@@ -107,7 +126,7 @@ function reveal(id,random){
 }
 function checkpoint(){
  if(!timer||current<0)return
- saveData('checkpoint',{id:current,left:Math.max(1,Math.ceil((end-timekeeper.now())/1000)),score:summary?.[0]==='arc_result'?summary[1]:0,rank:lastRank,event:lastEvent,scene:arcade?.state?.()})
+ saveData('checkpoint',{version:2,log:journal.save(),id:current,left:Math.max(1,Math.ceil((end-timekeeper.now())/1000)),score:summary?.[0]==='arc_result'?summary[1]:0,rank:lastRank,event:lastEvent,scene:arcade?.state?.()})
 }
 function suspend(){
  if(!timer||timekeeper.paused())return
@@ -119,7 +138,7 @@ function resumeGame(){
 let restore=null
 function recover(){
  const cp=loadData('checkpoint',null)
- if(!cp||!deck[cp.id]||timer||busy||!Number.isFinite(cp.left))return
+ if(!cp||!Number.isInteger(cp.id)||cp.left<=0||cp.left>3600||!deck[cp.id]||timer||busy||!Number.isFinite(cp.left))return
  restore=cp
  current=previous=cp.id;lastRank=cp.rank;lastEvent=cp.event
  card.dataset.rank=lastRank;$('rankTag').textContent=lastRank
@@ -147,7 +166,7 @@ function onActivity(a){
   sessionGeneration=a.generation
   if(!timer&&phase==='home'){
    const left=Math.max(0,...Object.values(a.agents||{}).map(v=>v.seconds))
-   const recommended=left<60?30:left<120?60:left<180?120:180
+   const recommended=[30,60,180].includes(a.limit)?a.limit:left<60?30:left<120?60:left<180?120:180
    $('autoLimit').hidden=recommended!==120
    document.querySelector('#limits [data-n="'+recommended+'"]')?.click()
   }

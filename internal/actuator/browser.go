@@ -43,6 +43,7 @@ func raiseRelaxWindow(pid uint32, cancel <-chan struct{}) {
 //   - gone   -> the user closed it; launch a fresh relax window
 type BrowserActuator struct {
 	deck       bool
+	Native     bool
 	Origin     *IDEActuator
 	urls       []string
 	chromePath string // "" if Chrome not found (falls back to `cmd /c start`)
@@ -132,7 +133,7 @@ func (b *BrowserActuator) openRelax(cancel <-chan struct{}) error {
 
 	// No Chrome found: fall back to opening URLs via the default browser
 	// (cannot track reuse in this mode, but still opens the pages).
-	if b.chromePath == "" {
+	if b.chromePath == "" && !b.Native {
 		return b.openViaDefault()
 	}
 
@@ -145,6 +146,13 @@ func (b *BrowserActuator) openRelax(cancel <-chan struct{}) error {
 		args = append(args, b.urls...)
 	}
 	cmd := exec.Command(b.chromePath, args...)
+	if b.Native && b.deck {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		cmd = exec.Command(exe, "-deck")
+	}
 	// Chrome is the UI itself. SW_HIDE leaves a running but invisible window.
 	if err := cmd.Start(); err != nil {
 		logf("[actuator:browser] failed to launch relax Chrome: %v", err)

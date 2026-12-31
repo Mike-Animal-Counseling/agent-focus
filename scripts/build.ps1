@@ -1,12 +1,12 @@
 # AgentFocus one-step build script (Windows).
 #
-# Builds the release executable (no console window) and, optionally, a debug
+# Builds the preview executable (no console window) and, optionally, a debug
 # build (with a console for log output). Runs vet + tests first so a broken
 # tree fails fast.
 #
 # Usage:
-#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1            # release only
-#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Debug     # release + debug
+#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1            # preview only
+#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Debug     # preview + debug
 #   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -SkipTests # skip vet/test
 
 param(
@@ -39,9 +39,10 @@ if (-not $SkipTests) {
     if ($LASTEXITCODE -ne 0) { throw "go test failed" }
 }
 
-Write-Host "`n== build AgentFocus.exe (release, no console) ==" -ForegroundColor Cyan
+Write-Host "`n== build AgentFocus.exe (preview, no console) ==" -ForegroundColor Cyan
 & $go build -ldflags="-H windowsgui" -o AgentFocus.exe ./cmd/agentfocus
-if ($LASTEXITCODE -ne 0) { throw "release build failed" }
+if ($LASTEXITCODE -ne 0) { throw "preview build failed" }
+Copy-Item -LiteralPath AgentFocus.exe -Destination AgentFocus-Setup.exe
 Write-Host "  -> AgentFocus.exe" -ForegroundColor Green
 
 if ($Debug) {

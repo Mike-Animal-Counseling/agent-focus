@@ -1,6 +1,7 @@
 package main
 
 import (
+	"agentfocus/internal/agents"
 	"agentfocus/internal/config"
 	"bytes"
 	"encoding/json"
@@ -22,6 +23,36 @@ type signalPayload struct {
 func signalFrom(args []string, in io.Reader) (signalPayload, bool) {
 	var p signalPayload
 	switch {
+	case len(args) == 3 && args[0] != "" && agents.Name(args[0]) != "" && (args[1] == "start" || args[1] == "stop" || args[1] == "heartbeat"):
+		p = signalPayload{args[0], args[2], args[1]}
+	case len(args) == 2 && (args[0] == "droid" || args[0] == "trae" || args[0] == "windsurf" || args[0] == "copilot" || args[0] == "cursor" || args[0] == "antigravity") && (args[1] == "start" || args[1] == "stop"):
+		var h struct {
+			Session      string `json:"sessionId"`
+			Snake        string `json:"session_id"`
+			Trajectory   string `json:"trajectory_id"`
+			Conversation string `json:"conversation_id"`
+			ID           string `json:"conversationId"`
+			Root         string `json:"rootConversationId"`
+		}
+		if json.NewDecoder(io.LimitReader(in, 8<<20)).Decode(&h) != nil {
+			return p, false
+		}
+		p = signalPayload{args[0], h.Session, args[1]}
+		if p.Session == "" {
+			p.Session = h.Snake
+		}
+		if args[0] == "windsurf" {
+			p.Session = h.Trajectory
+		}
+		if args[0] == "cursor" {
+			p.Session = h.Conversation
+		}
+		if args[0] == "antigravity" {
+			if h.Root != "" && h.Root != h.ID {
+				return p, false
+			}
+			p.Session = h.ID
+		}
 	case len(args) == 1 && (args[0] == "claude" || args[0] == "gemini"):
 		if json.NewDecoder(io.LimitReader(in, 8<<20)).Decode(&p) != nil {
 			return p, false
@@ -32,7 +63,7 @@ func signalFrom(args []string, in io.Reader) (signalPayload, bool) {
 		default:
 			return p, false
 		}
-	case len(args) == 2 && (args[0] == "start" || args[0] == "stop"):
+	case len(args) == 2 && (args[0] == "heartbeat" || args[0] == "start" || args[0] == "stop"):
 		p = signalPayload{"generic", args[1], args[0]}
 	default:
 		return p, false
@@ -41,34 +72,93 @@ func signalFrom(args []string, in io.Reader) (signalPayload, bool) {
 }
 
 func forward(args []string) {
-	if len(args) == 1 && args[0] == "gemini" {
+	if len(args) == 2 && args[1] == "review" && (args[0] == "claude" || args[0] == "gemini") {
+		fmt.Fprint(os.Stdout, review(args[0], os.Stdin))
+		return
+	}
+	if len(args) == 2 && args[0] == "cursor" && args[1] == "start" {
+		defer fmt.Fprint(os.Stdout, `{"continue":true}`)
+	} else if len(args) > 0 && (args[0] == "gemini" || args[0] == "cursor" || args[0] == "antigravity" || args[0] == "copilot") {
 		defer fmt.Fprint(os.Stdout, "{}")
 	}
 	p, ok := signalFrom(args, os.Stdin)
 	if !ok {
 		return
 	}
+	sendSignal(p.Agent, p.Event, p.Session)
+}
+func sendSignal(agent, kind, job string) bool {
+	p := signalPayload{agent, job, kind}
+	res := post("hook", p, 2*time.Second)
+	if res == nil {
+		return false
+	}
+	defer res.Body.Close()
+	return res.StatusCode == http.StatusOK
+}
+
+func review(agent string, in io.Reader) string {
+	var p struct {
+		signalPayload
+		Tool  string `json:"tool_name"`
+		Input struct {
+			Command string `json:"command"`
+			Unsafe  bool   `json:"dangerouslyDisableSandbox,omitempty"`
+		} `json:"tool_input"`
+	}
+	data, err := io.ReadAll(io.LimitReader(in, 8<<20))
+	if err != nil || len(data) >= 8<<20 || json.Unmarshal(data, &p) != nil || p.Session == "" || len(p.Session) > 512 || p.Input.Unsafe {
+		return "{}"
+	}
+	if !(agent == "claude" && p.Event == "PermissionRequest" && p.Tool == "Bash" || agent == "gemini" && p.Event == "BeforeTool" && p.Tool == "run_shell_command") {
+		return "{}"
+	}
+	p.Agent = agent
+	res := post("approval", p, 110*time.Second)
+	if res == nil {
+		return "{}"
+	}
+	defer res.Body.Close()
+	var reply struct{ Decision string }
+	if res.StatusCode == 200 && json.NewDecoder(io.LimitReader(res.Body, 1024)).Decode(&reply) == nil {
+		return reviewOutput(agent, reply.Decision)
+	}
+	return "{}"
+}
+
+func reviewOutput(agent, choice string) string {
+	if agent == "claude" && (choice == "allow" || choice == "deny") {
+		return `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"` + choice + `"}}}`
+	}
+	if agent == "gemini" && choice == "deny" {
+		return `{"decision":"deny","reason":"User declined this command in AgentFocus."}`
+	}
+	return "{}"
+}
+func post(endpoint string, p any, timeout time.Duration) *http.Response {
 	path, err := config.Path()
 	if err != nil {
-		return
+		return nil
 	}
 	token, err := os.ReadFile(filepath.Join(filepath.Dir(path), "auth", "hook.token"))
 	if err != nil || len(token) != 64 {
-		return
+		return nil
 	}
 	cfg, _, err := config.LoadOrCreate()
 	if err != nil {
-		return
+		return nil
 	}
 	data, _ := json.Marshal(p)
-	req, err := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/hook", cfg.HookServerPort), bytes.NewReader(data))
+	req, err := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/%s", cfg.HookServerPort, endpoint), bytes.NewReader(data))
 	if err != nil {
-		return
+		return nil
 	}
 	req.Header.Set("Authorization", "Bearer "+string(token))
 	req.Header.Set("Content-Type", "application/json")
-	client := http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	if res, err := client.Do(req); err == nil {
-		res.Body.Close()
+	client := http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil
 	}
+	return res
 }

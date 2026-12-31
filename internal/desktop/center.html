@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'nonce-__TOKEN__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>AgentFocus</title>
+<style>
+*{box-sizing:border-box}
+:root{font:15px/1.5 "Segoe UI Variable","Segoe UI","Microsoft YaHei UI",sans-serif;color:#211d37;background:#faf9ff;--ink:#211d37;--muted:#706c84;--violet:#6243df;--line:#e7e4f2}
+body{margin:0;display:grid;min-height:100vh;grid-template-columns:246px 1fr}
+body.setup{grid-template-columns:minmax(320px,40%) 1fr}
+button,select,input{font:inherit;color:inherit}button,select{cursor:pointer}
+button{background:none;border:0;border-radius:13px;padding:10px 15px;font-weight:650;transition:background .16s,transform .16s}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #a988ff;outline-offset:3px}
+aside{position:relative;isolation:isolate;overflow:hidden;color:white;background:radial-gradient(ellipse at 72% 85%,#794fe8,#372978 39%,#211a49 69%,#171537);display:flex;flex-direction:column;padding:34px 21px 24px;min-height:100vh}
+.setup aside{background:radial-gradient(ellipse 95% 59% at 56% 50%,#b193ff,#664be3 44%,#392685 72%,#1d1846);padding:38px}
+aside:before{content:"";position:absolute;inset:0;z-index:-2;background-image:radial-gradient(#d6c3ff45 1px,transparent 1px);background-size:24px 24px;mask-image:linear-gradient(transparent,#000 66%,transparent)}
+.brand{font:800 23px "Segoe UI";letter-spacing:-1px;display:flex;align-items:center;gap:19px;margin-left:19px}
+.brand i{height:24px;width:10px;transform:skew(-21deg);background:#baabff;box-shadow:-7px 5px #7861ff,7px -5px #efe7ff;border-radius:3px}
+.art{position:absolute;width:118%;aspect-ratio:1;bottom:6%;left:-9%;display:grid;place-items:center;z-index:-1}
+.setup .art{width:107%;left:-3.5%;top:45%;bottom:auto;transform:translateY(-50%)}
+.art:before,.art:after{content:"";position:absolute;inset:10%;border-radius:100%;border:1px solid #eee5ff4a;box-shadow:0 0 0 30px #ffffff07,0 0 0 64px #ffffff08}
+.art:after{inset:34% 1%;transform:rotate(-26deg);border-color:#fff9;box-shadow:none}
+.art img{width:76%;position:relative;z-index:2;transform:rotate(-10deg);filter:drop-shadow(0 27px 16px #17054355)}
+.art b{position:absolute;font-size:29px;top:24%;left:10%;color:#ffed95}
+.art b:nth-of-type(2){left:80%;top:67%;font-size:43px;color:#a0ffe8}
+.art b:nth-of-type(3){left:74%;top:12%;font-size:18px;color:white}
+.tagline{margin-top:auto;font-size:clamp(33px,4.3vw,54px);line-height:1.07;letter-spacing:-.05em;font-weight:800;position:relative}
+.tagline span{color:#c5b1ff}
+.version{margin-top:auto;display:flex;align-items:center;gap:9px;color:#e1d8ff;font-size:12px;letter-spacing:.04em}
+.setup .version{margin-top:22px}
+.version:before{content:"";width:7px;height:7px;border-radius:50%;background:#83edce;box-shadow:0 0 10px #72fadd}
+nav{margin-top:54px;display:grid;gap:7px}
+nav button{display:flex;align-items:center;gap:14px;color:#c9c2e4;text-align:left;padding:13px 15px}
+nav button:hover{background:#ffffff0f}
+nav button[aria-current=true]{color:white;background:#ffffff1f;box-shadow:inset 0 0 0 1px #eeeaff21}
+svg{width:21px;height:21px;flex-shrink:0;vertical-align:middle}
+main{padding:32px clamp(30px,5vw,68px) 28px;display:flex;flex-direction:column;min-width:0}
+.setup main{padding:36px clamp(30px,4.8vw,58px)}
+header,footer,.line,.info,.metric{display:flex;align-items:center;gap:14px}
+header,footer,.line{justify-content:space-between}
+header{margin-bottom:28px}
+.eyebrow{color:#7353de;letter-spacing:.12em;text-transform:uppercase;font-weight:750;font-size:12px}
+select{appearance:auto;border:1px solid #dfdaef;background:#fff;padding:8px 11px;border-radius:11px;font-size:13px}
+h1{font-size:clamp(29px,3.4vw,43px);line-height:1.2;letter-spacing:-.05em;margin:0 0 9px;font-weight:750}
+p,small{color:var(--muted);margin:0;font-size:14px}
+small{display:block;font-size:13px;line-height:1.5;margin-top:3px;font-weight:400}
+.group,.metrics{margin:26px 0 20px;background:white;border:1px solid var(--line);border-radius:20px;box-shadow:0 7px 24px #38256c05}
+.line{padding:17px 20px;font-weight:650;min-height:76px}
+.line+.line{border-top:1px solid #edeaf5}
+label.line{cursor:pointer}
+label.line:hover{background:#7960ed04}
+.info{min-width:0}
+.ico{height:42px;width:42px;display:grid;place-items:center;border-radius:13px;flex:none;background:#f0ecff;color:#6446cc}
+.line:nth-child(2) .ico{background:#fff1e7;color:#cd6424}
+.line:nth-child(3) .ico{background:#e4f7f4;color:#1a8f84}
+.switch{appearance:none;margin:0;cursor:pointer;width:44px;height:26px;background:#d8d6e4;border-radius:20px;flex:none;transition:.2s}
+.switch:before{content:'';display:block;width:20px;height:20px;background:white;box-shadow:0 1px 4px #18133028;border-radius:50%;margin:3px;transition:.2s}
+.switch:checked{background:var(--violet)}
+.switch:checked:before{transform:translateX(18px)}
+.switch:disabled{opacity:.55;cursor:default}
+.tip{display:flex;gap:10px;align-items:flex-start;color:#746e89;font-size:13px;line-height:1.6;margin-bottom:18px;overflow-wrap:anywhere}
+.tip svg{width:17px;height:20px}
+.place{display:block;max-width:100%;font:13px Consolas,monospace;overflow-wrap:anywhere;margin-top:6px}
+footer{margin-top:auto;border-top:1px solid var(--line);padding-top:19px}
+.primary{display:flex;align-items:center;justify-content:center;gap:18px;min-height:50px;min-width:162px;padding:12px 24px;flex:none;background:linear-gradient(110deg,#6747e8,#5436cd);color:#fff;box-shadow:0 6px 15px #5035bc32,inset 0 1px #ffffff40}
+.primary:hover{background:#5434d2;transform:translateY(-1px)}
+.secondary{background:#ede9fa;color:#5a42c2;margin:0 9px 10px 0}
+#msg{font-size:13px;color:#5f5485;overflow-wrap:anywhere}
+#msg.error{color:#ac3848}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);padding:24px 6px}
+.metric{flex-direction:column;gap:4px;font-size:22px;font-weight:700;text-align:center}
+.metric+.metric{border-left:1px solid var(--line)}
+.metric small{font-size:12px}
+.complete{color:#23866e;font-weight:660;margin:28px 0;background:#e1f6ed;padding:22px;border-radius:17px}
+@media(max-width:830px){body,body.setup{grid-template-columns:198px 1fr}aside,.setup aside{padding:26px 13px}.brand{font-size:18px}.tagline{font-size:28px}main,.setup main{padding:26px}.line{padding:15px}.info{gap:9px}}
+@media(max-height:620px){.art{display:none}.setup .art{display:grid;width:77%;left:11%}header{margin-bottom:12px}}
+@media(max-width:610px){body,body.setup{display:block}aside,.setup aside{min-height:0;padding:18px}.art,.setup .art,.tagline,.version{display:none}nav{margin:12px 0 0;display:flex;flex-wrap:wrap}nav button{padding:7px;font-size:12px;gap:6px}main,.setup main{padding:18px}.line{padding:13px}.primary{min-width:100px}footer{flex-wrap:wrap}.metrics{grid-template-columns:1fr;gap:12px}}
+@media(prefers-reduced-motion:no-preference){.art img{animation:float 5s ease-in-out infinite alternate}@keyframes float{to{transform:rotate(1deg) translateY(-12px)}}}
+__HUB_CSS__
+</style></head>
+<body><aside><div class="brand"><i></i>AgentFocus</div><nav></nav>
+<div class="art"><img src="data:image/png;base64,__ART__" alt=""><b>✦</b><b>✦</b><b>✦</b></div>
+<div class="tagline">Code runs.<br><span>You play.</span></div><div class="version"></div></aside>
+<main><header><span class="eyebrow"></span><select id="lang" aria-label="Language"><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option><option value="ja">日本語</option></select></header>
+<div id="content"></div><footer><div id="msg" role="status"></div><button id="save" class="primary"></button></footer></main>
+<script nonce="__TOKEN__">
+const model=__MODEL__, p=model.Pref, setup=model.Setup
+const $=q=>document.querySelector(q)
+const colors=['zh-CN','zh-TW','en','ja']
+const t=s=>s.split('|')[colors.indexOf(p.Language)]||s
+const el=(parent,tag,cls='',value='')=>{const v=document.createElement(tag);v.className=cls;v.textContent=value;parent.append(v);return v}
+const paths=[
+'M4 6h16M4 18h16M8 3v6m8 6v6',
+'M8 7V3m8 4V3M5 7h14v3a7 7 0 0 1-14 0zM12 17v4',
+'M3 12h4l3-8 4 16 3-8h4',
+'M20 10a8 8 0 1 0-1 7M20 4v6h-6',
+'M4 5h16v14H4zM4 9h16',
+'M12 3a9 9 0 1 0 .1 0M12 7v5l4 2',
+'M5 12h14M13 6l6 6-6 6',
+'M6 5l-4 7 4 7M18 5l4 7-4 7M14 3l-4 18',
+'M12 2v20M2 12h20M5 5l14 14M5 19L19 5',
+'M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2Z',
+'M12 3a9 9 0 1 0 .1 0M12 11v5M12 8v.1',
+'M20 6L9 17l-5-5']
+paths.push('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6','M9 5l7 7-7 7')
+function icon(parent,i){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(svg.namespaceURI,'path')
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('fill','none')
+ path.setAttribute('d',paths[i]);svg.append(path);parent.append(svg)
+}
+const titles=['等待与回切|等待與切換|Breaks & focus|休憩と復帰','助手中心|助手中心|Agent Hub|エージェント','资源管理|資源管理|Resources|リソース','版本更新|版本更新|Updates|更新']
+const content=$('#content'),save=$('#save'),msg=$('#msg')
+let view=1,done=false,working=false,interval
+const call=action=>window.desktopAction('__TOKEN__',action,p)
+function status(text,error=false){msg.className=error?'error':'';msg.textContent=t(text)}
+function tip(text){const row=el(content,'div','tip');icon(row,10);el(row,'div','',t(text))}
+function row(group,i,title,desc){
+ const r=el(group,'label','line'),left=el(r,'div','info')
+ icon(el(left,'div','ico'),i)
+ const b=el(left,'div','',t(title))
+ if(desc)el(b,'small','',t(desc))
+ return r
+}
+function toggle(r,obj,key,disabled=false){
+ const v=el(r,'input','switch');v.type='checkbox';v.checked=obj[key];v.disabled=disabled
+ v.onchange=()=>{obj[key]=v.checked;status('待保存|待儲存|Unsaved changes|未保存')}
+}
+function choose(r,key,values,unit){
+ const v=el(r,'select')
+ for(const i of [...new Set([...values,p[key]])].sort((a,b)=>a-b))el(v,'option','',i+' '+unit).value=i
+ v.value=p[key];v.onchange=()=>{p[key]=+v.value;status('待保存|待儲存|Unsaved changes|未保存')}
+}
+function action(s,fn){let b=el(content,'button','secondary',t(s));b.onclick=fn;return b}
+
+__HUB_JS__
+function draw(){
+ clearInterval(interval);document.documentElement.lang=p.Language
+ document.body.className=setup?'setup':''
+ $('.tagline').hidden=!setup
+ $('.version').textContent='v'+model.Version+(model.Signed?'':'   /   PREVIEW')
+ $('.eyebrow').textContent=t(setup?'安装向导|安裝精靈|Setup|セットアップ':'设置中心|設定中心|Settings|設定')
+ $('#lang').value=p.Language
+ $('nav').replaceChildren();content.replaceChildren();save.replaceChildren()
+ if(!setup)titles.forEach((label,i)=>{
+  const b=el($('nav'),'button');icon(b,i);el(b,'span','',t(label));b.setAttribute('aria-current',i===view);b.onclick=()=>{view=i;draw()}
+ })
+ const heading=done?'安装完成|安裝完成|Ready to play|インストール完了':setup?'连接你的编程助手|連接你的程式助手|Connect your agents|エージェントを連携':titles[view]
+ el(content,'h1','',t(heading))
+ const label=done?'启动 AgentFocus|啟動 AgentFocus|Launch AgentFocus|起動':setup?'安装 AgentFocus|安裝 AgentFocus|Install AgentFocus|インストール':'保存设置|儲存設定|Save changes|設定を保存'
+ el(save,'span','',t(setup&&model.Upgrade&&!done?'更新 AgentFocus|更新 AgentFocus|Update AgentFocus|更新する':label));icon(save,setup?6:11)
+ if(done){
+  el(content,'div','complete',t('开始菜单已添加快捷方式。|開始功能表已加入捷徑。|Your shortcut is in the Start menu.|スタートメニューに追加しました。'))
+  tip('重启已连接的助手，按提示检查并信任钩子。右键托盘图标可以修改设置。|重新啟動已連接的助手，檢查並信任掛鉤。右鍵托盤圖示可修改設定。|Restart connected agents and review the hooks. Right-click the tray icon for settings.|連携したアプリを再起動してフックを確認。設定はトレイから開けます。')
+  return
+ }
+ if(view===0){
+  el(content,'p','',t('决定什么时候休息，什么时候回到工作。|決定何時休息，何時回到工作。|Choose how a break starts and ends.|休憩の始め方と終わり方を選択。'))
+  const g=el(content,'div','group')
+  toggle(row(g,4,'自动打开休息窗口|自動開啟休息視窗|Open the deck automatically|自動で休憩画面を開く','收到第一个任务时显示卡片。|收到第一個任務時顯示卡片。|Show cards when the first task starts.|最初のタスク開始時に表示。'),p,'Open')
+  toggle(row(g,6,'完成后自动回切|完成後自動切換|Return to work|作業画面に戻る','最后一个任务结束后回到原窗口。|最後一個任務結束後回到原視窗。|Restore your window after the last task.|最後のタスク終了後に元の画面へ。'),p,'Return')
+  choose(row(g,5,'回切倒计时|切換倒數|Return countdown|復帰カウントダウン',''), 'Delay',[1,2,3,5,10],t('秒|秒|sec|秒'))
+  toggle(row(g,4,'原生游戏窗口|原生遊戲視窗|Native game window|ネイティブウィンドウ','WebView2 · 关闭后使用浏览器，存档独立。|WebView2 · 關閉後使用瀏覽器，存檔獨立。|WebView2 or browser. Each keeps separate saves.|WebView2 とブラウザーの保存先は別です。'),p,'Native')
+  tip('窗口模式和倒计时在重启托盘后生效。|視窗模式和倒數於重啟後生效。|Restart the tray for window and countdown changes.|ウィンドウと秒数の変更は再起動後に反映。')
+ }else if(view===1&&!setup){hub()
+ }else if(view===1){
+  el(content,'p','',t('只配置勾选的助手。更多接入方式见助手中心。|只設定勾選的助手。更多連接方式見助手中心。|Select integrations to install. Find more in Agent Hub.|選択した連携のみ設定します。他の接続はエージェント画面へ。'))
+  const g=el(content,'div','group setupList')
+  const ordered=catalog.filter(managed).sort((a,b)=>Number(!!model.Detected[b.id])-Number(!!model.Detected[a.id]))
+  for(const a of ordered){
+   const r=el(g,'label','line'),left=el(r,'div','info')
+   badge(left,a)
+   const name=el(left,'div','',a.name)
+   const desc=model.Detected[a.id]?'已检测到|已偵測到|Detected|検出済み':'未检测到|未偵測到|Not detected|未検出'
+   el(name,'small','',transport(a)+' · '+t(desc)+(a.experimental?' · Beta':''))
+   toggle(r,p.Connect,a.id,!model.Detected[a.id]&&!p.Connect[a.id])
+  }
+  tip('修改前备份配置。安装后请重启助手并审核钩子。|修改前備份設定。請重啟助手並審核掛鉤。|Configurations are backed up before changes. Restart your agents and review the hooks.|変更前にバックアップ。再起動後フックを確認してください。')
+  if(setup){
+   el(content,'small','',t('仅当前用户 · 安装位置|僅當前使用者 · 安裝位置|Just for you · Install location|現在のユーザーのみ · 保存先'))
+   el(content,'div','place',model.Path)
+  }
+ }else if(view===2){
+  el(content,'p','',t('托盘进程与游戏窗口缓存。|托盤程序與遊戲視窗快取。|Tray process and native game cache.|トレイプロセスとゲームキャッシュ。'))
+  const stats=el(content,'div','metrics')
+  const fields=['CPU','内存|記憶體|Memory|メモリ','缓存|快取|Cache|キャッシュ'].map(s=>{const m=el(stats,'div','metric');const v=el(m,'span','','…');el(m,'small','',t(s));return v})
+  const read=async cmd=>{const r=await call(cmd);fields[0].textContent=r.cpu.toFixed(1)+'%';fields[1].textContent=Math.round(r.memory/1048576)+' MB';fields[2].textContent=(r.cache/1048576).toFixed(1)+' MB'}
+  read('inspect');interval=setInterval(()=>read('inspect'),5000)
+  const g=el(content,'div','group')
+  toggle(row(g,2,'节能模式|節能模式|Battery saver|省電力モード','原生窗口限 30 FPS，重新打开生效。|原生視窗限 30 FPS，重開生效。|Reopen the native deck for a 30 FPS cap.|再度開くと30 FPSに制限。'),p,'LowPower')
+  choose(row(g,5,'失联任务超时|失聯任務逾時|Stale task timeout|タスクの期限','开始或最后一次心跳后计时。|開始或最後心跳後計時。|From start or last heartbeat.|開始時または最終ハートビートから。'),'Timeout',[15,30,60,120,240,720,1440],t('分钟|分鐘|min|分'))
+  action('清理旧缓存|清理舊快取|Clean old cache|古いキャッシュ削除',async()=>{await read('clean');status('已清理可用的 7 天前缓存|已清理可用的 7 天前快取|Cleared unused cache older than 7 days|7日超の未使用キャッシュを削除')})
+  action('重置任务状态|重設任務狀態|Reset tracking|追跡をリセット',async()=>{if(await call('reset')==='ok')status('5 秒内重置 · 不终止助手|5 秒內重設 · 不終止助手|Resets within 5s. Jobs keep running.|5秒以内にリセット。作業は続きます。')})
+ }else{
+  el(content,'p','',model.Signed?'AgentFocus '+model.Version:t('未签名预览版 · 正式更新已锁定|未簽署預覽版 · 正式更新已鎖定|Unsigned preview · Updates locked|未署名プレビュー · 更新無効'))
+  const g=el(content,'div','group')
+  toggle(row(g,3,'启动时检查更新|啟動時檢查更新|Check at launch|起動時に更新を確認','仅安装受信任发布者签名的更新。|僅安裝受信任發行者簽署的更新。|Only trusted publisher updates can install.|信頼済み発行元の更新のみ。'),p,'AutoUpdate',!model.Signed)
+  const check=action('检查更新|檢查更新|Check for updates|更新を確認',async()=>{
+   check.disabled=true;status('正在检查…|檢查中…|Checking…|確認中…')
+   let result=await call('update')
+   while(result==='waiting'){await new Promise(resolve=>setTimeout(resolve,500));result=await call('update')}
+   status(result==='staged'?'重启托盘进行更新|重啟托盤進行更新|Restart the tray to update|再起動で更新':result==='current'?'已是最新版|已是最新版|Up to date|最新です':'无法验证更新|無法驗證更新|Could not verify update|更新を確認できません')
+   check.disabled=false
+  })
+  check.disabled=!model.Signed
+ }
+}
+$('#lang').onchange=e=>{p.Language=e.target.value;status('');draw()}
+save.onclick=async()=>{
+ if(working)return
+ working=true;save.disabled=true;content.inert=true
+ try{
+  const result=await call(done?'start':'save')
+  if(result==='ok'){
+   status(setup?'':'已保存|已儲存|Saved|保存しました')
+   if(setup){done=true;draw()}else{Object.assign(installed,p.Connect);p.Repair={};draw()}
+  }else if(result==='existing')status('已保护现有安装。请使用便携版。|已保護現有安裝。請使用可攜版。|Existing installation protected. Use portable mode.|既存のアプリを保護しました。ポータブル版をご利用ください。',true)
+  else if(result==='running')status('请先退出旧版托盘|請先退出舊版托盤|Exit the running tray first|先にトレイを終了してください',true)
+  else if(result==='shortcutError'){done=true;draw();$('.complete').textContent=model.Path;status('已安装，未能创建快捷方式|已安裝，無法建立捷徑|Installed without shortcut|ショートカット作成失敗',true)}
+  else throw Error()
+ }catch{status('无法保存。请检查配置格式及写入权限。|無法儲存。請檢查設定格式和寫入權限。|Check file permissions and agent configuration formats.|設定形式と書き込み権限を確認してください。',true)}
+ finally{working=false;save.disabled=false;content.inert=false}
+}
+draw()
+</script></body></html>

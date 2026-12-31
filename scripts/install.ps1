@@ -45,7 +45,7 @@ $endMarker   = '# === end AgentFocus hooks ==='
 $block = @"
 $beginMarker
 # Forwards UserPromptSubmit / PermissionRequest / Stop to AgentFocus
-# (http://localhost:27182). Do not edit by hand; re-run install.ps1 instead.
+# (localhost, configured hookServerPort). Do not edit by hand; re-run install.ps1 instead.
 
 [[hooks.UserPromptSubmit]]
 matcher = ".*"

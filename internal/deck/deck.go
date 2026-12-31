@@ -13,6 +13,8 @@ import (
 //go:embed web/*
 var assets embed.FS
 
+func Mascot() []byte { data, _ := assets.ReadFile("web/beat.png"); return data }
+
 // Only expose the game and aggregate activity. Never expose session IDs,
 // prompts, hook tokens, or an endpoint that can trigger desktop actions.
 func Handler(status func() (int, string, bool)) http.Handler {

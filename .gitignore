@@ -31,3 +31,7 @@ Thumbs.db
 *.pfx
 *.p12
 credentials.json
+/dist/
+/.stage-*/
+/AgentFocus-Setup.exe
+/debug.log

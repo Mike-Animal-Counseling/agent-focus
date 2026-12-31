@@ -18,11 +18,20 @@ const (
 	TaskCompleted
 	// SessionEnded is emitted when the session/thread is closed.
 	SessionEnded
+	Heartbeat
+	PermissionPending
+	PermissionResolved
 )
 
 // String returns a human-readable name for the event kind.
 func (k EventKind) String() string {
 	switch k {
+	case PermissionPending:
+		return "PermissionPending"
+	case PermissionResolved:
+		return "PermissionResolved"
+	case Heartbeat:
+		return "Heartbeat"
 	case SessionStarted:
 		return "SessionStarted"
 	case ApprovalRequested:

@@ -14,10 +14,10 @@ type Text struct {
 }
 
 var catalog = map[string]Text{
-	"zh-CN": {"抽一张休息卡", "暂停 AgentFocus", "恢复 AgentFocus", "打开配置文件", "退出", "语言", "任务已完成，%d 秒后返回工作窗口", "Codex 正在等待授权", "Codex 请求执行以下命令", "跳过后由 Codex 继续询问。", "允许", "拒绝", "跳过"},
-	"zh-TW": {"抽一張休息卡", "暫停 AgentFocus", "繼續 AgentFocus", "開啟設定檔", "結束", "語言", "任務已完成，%d 秒後返回工作視窗", "Codex 正在等待授權", "Codex 要求執行以下指令", "略過後由 Codex 繼續詢問。", "允許", "拒絕", "略過"},
-	"en":    {"Draw a card", "Pause AgentFocus", "Resume AgentFocus", "Open settings file", "Quit", "Language", "Task complete. Returning in %d s", "Codex needs your approval", "Codex wants to run this command", "Skip to use the usual Codex prompt.", "Allow", "Deny", "Skip"},
-	"ja":    {"カードを引く", "一時停止", "再開", "設定ファイルを開く", "終了", "言語", "タスク完了。%d 秒後に戻ります", "Codex が許可を求めています", "実行するコマンド", "スキップすると Codex 側で確認できます。", "許可", "拒否", "スキップ"},
+	"zh-CN": {"抽一张休息卡", "暂停 AgentFocus", "恢复 AgentFocus", "设置中心", "退出", "语言", "任务已完成，%d 秒后返回工作窗口", "Codex 正在等待授权", "Codex 请求执行以下命令", "跳过后由 Codex 继续询问。", "允许", "拒绝", "跳过"},
+	"zh-TW": {"抽一張休息卡", "暫停 AgentFocus", "繼續 AgentFocus", "設定中心", "結束", "語言", "任務已完成，%d 秒後返回工作視窗", "Codex 正在等待授權", "Codex 要求執行以下指令", "略過後由 Codex 繼續詢問。", "允許", "拒絕", "略過"},
+	"en":    {"Draw a card", "Pause AgentFocus", "Resume AgentFocus", "Settings", "Quit", "Language", "Task complete. Returning in %d s", "Codex needs your approval", "Codex wants to run this command", "Skip to use the usual Codex prompt.", "Allow", "Deny", "Skip"},
+	"ja":    {"カードを引く", "一時停止", "再開", "設定", "終了", "言語", "タスク完了。%d 秒後に戻ります", "Codex が許可を求めています", "実行するコマンド", "スキップすると Codex 側で確認できます。", "許可", "拒否", "スキップ"},
 }
 
 var mu sync.RWMutex

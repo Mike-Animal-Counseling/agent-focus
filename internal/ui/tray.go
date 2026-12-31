@@ -17,6 +17,7 @@ var trayIcon []byte
 // from core/watcher concrete types.
 type TrayController struct {
 	OpenDeck func()
+	Settings func()
 	// SetEnabled toggles the engine (pause/resume).
 	SetEnabled func(enabled bool)
 	// ConfigPath is the path to config.json, opened by the menu.
@@ -108,7 +109,11 @@ func (t *TrayController) onReady() {
 				}
 
 			case <-mConfig.ClickedCh:
-				t.openConfig()
+				if t.Settings != nil {
+					t.Settings()
+				} else {
+					t.openConfig()
+				}
 
 			case <-mQuit.ClickedCh:
 				log.Printf("[tray] quit requested")

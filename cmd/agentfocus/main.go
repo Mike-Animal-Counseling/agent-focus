@@ -9,14 +9,22 @@
 package main
 
 import (
+	"agentfocus/internal/agents"
+	"agentfocus/internal/bridge"
 	"agentfocus/internal/deck"
+	"agentfocus/internal/desktop"
+	"agentfocus/internal/updater"
 	"context"
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -31,17 +39,94 @@ import (
 	"agentfocus/internal/watcher"
 )
 
+type reviewGate struct {
+	ui      *ui.Manager
+	enabled func() bool
+}
+
+func (g reviewGate) Approve(cmd string) string { return g.ApproveAgent("", cmd) }
+func (g reviewGate) ApproveAgent(agent, cmd string) string {
+	if !g.enabled() {
+		return "skip"
+	}
+	return g.ui.ApproveAgent(agent, cmd)
+}
+
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "-demo" {
+		id := os.Args[2]
+		if id != "" && agents.Name(id) != "" {
+			job := fmt.Sprintf("demo-%d", time.Now().UnixNano())
+			if sendSignal(id, "start", job) {
+				time.Sleep(10 * time.Second)
+				sendSignal(id, "stop", job)
+			}
+		}
+		return
+	}
+	if len(os.Args) > 1 && (os.Args[1] == "-acp" || os.Args[1] == "-run") {
+		os.Exit(bridge.Run(os.Args[1] == "-acp", os.Args[2:], sendSignal))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "-hook" {
 		forward(os.Args[2:])
 		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	arg := ""
+	if len(os.Args) > 1 {
+		arg = os.Args[1]
+	}
+	switch arg {
+	case "-deck":
+		desktop.Game()
+		return
+	case "-settings":
+		desktop.Panel(false)
+		return
+	case "-setup":
+		desktop.Panel(true)
+		return
+	case "-apply":
+		_ = updater.Install(desktop.Base())
+		return
+	}
+	if strings.Contains(strings.ToLower(filepath.Base(exe)), "setup") {
+		desktop.Panel(true)
+		return
+	}
+	unlock, err := desktop.Lock("instance")
+	if err != nil {
+		desktop.Alert("AgentFocus is already running. Open Settings from the tray.")
+		return
+	}
+	defer unlock()
+	installed := strings.EqualFold(exe, filepath.Join(desktop.Base(), "AgentFocus.exe"))
+	if installed && arg == "" && updater.Launch(exe) {
+		return
+	}
+	if installed && (arg == "-rollback" || arg == "-verify-start") {
+		go func() {
+			for i := 0; i < 25; i++ {
+				time.Sleep(2 * time.Second)
+				if _, err := os.Stat(exe + ".next.exe.pending"); !os.IsNotExist(err) {
+					return
+				}
+				if err := os.Remove(exe + ".next.exe"); err == nil || os.IsNotExist(err) {
+					return
+				}
+			}
+		}()
 	}
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
 	cfg, cfgPath, err := config.LoadOrCreate()
 	if err != nil {
 		log.Printf("[main] config load failed, using defaults: %v", err)
-		cfg = config.Default()
+		desktop.Alert("Invalid configuration. Repair config.json before restarting.")
+		return
 	}
 	log.Printf("[main] config loaded from %s (hookPort=%d, relax=%v, popup=%v)",
 		cfgPath, cfg.HookServerPort, cfg.RelaxEnabled, cfg.PopupEnabled)
@@ -61,9 +146,17 @@ func main() {
 	// Events arrive from Codex hooks POSTed to our local HTTP server:
 	//   /hook     -> UserPromptSubmit, Stop (fire-and-forget, drive the engine)
 	//   /approval -> PermissionRequest (synchronous; uiMgr shows Allow/Deny/Skip)
+	prefs := desktop.Read()
+	cfg.RelaxEnabled = prefs.Open
 	engine := core.New(cfg)
-	src := watcher.NewDeckSource(cfg.HookServerPort, uiMgr, deck.Live(engine.Activity))
+	var limit atomic.Int32
+	src := watcher.NewDeckSource(cfg.HookServerPort, reviewGate{uiMgr, func() bool { _, _, active := engine.Status(); return active && cfg.PopupEnabled }}, deck.Live(func() core.Activity {
+		a := engine.Activity()
+		a.Limit = int(limit.Load())
+		return a
+	}))
 	cards := actuator.NewDeck(fmt.Sprintf("http://127.0.0.1:%d/deck/", cfg.HookServerPort))
+	cards.Native = prefs.Native
 	browser := cards
 	if !cfg.DeckEnabled {
 		browser = actuator.NewBrowser(cfg.RelaxURLs)
@@ -78,7 +171,7 @@ func main() {
 	browser.Origin = ide
 	dispatcher := actuator.NewDispatcher(
 		browser,
-		ui.NewCountdownActuator(uiMgr, ide, 3),
+		ui.NewCountdownActuator(uiMgr, ide, prefs.Delay),
 	)
 
 	// --- shared lifecycle -----------------------------------------------------
@@ -122,12 +215,37 @@ func main() {
 	}()
 
 	// Start the watcher and the event pump in the background.
-	src.Start(ctx)
-	go pump(ctx, src, engine, dispatcher)
+	if err := src.(interface{ StartChecked(context.Context) error }).StartChecked(ctx); err != nil {
+		desktop.Alert("AgentFocus could not start. Check the hook port and configuration permissions.")
+		cancel()
+		close(uiStop)
+		return
+	}
+	if installed && arg == "-verify-start" {
+		if e := os.WriteFile(exe+".ready", []byte("ready"), 0600); e != nil {
+			shutdown()
+			return
+		}
+	}
+	if installed && prefs.AutoUpdate && arg == "" {
+		go func() { _, _ = updater.Check(ctx, exe, desktop.Version) }()
+	}
+	go pump(ctx, src, engine, dispatcher, &limit)
 
 	// --- system tray (blocks the main goroutine) ------------------------------
 
 	tray := &ui.TrayController{
+		Settings: func() {
+			cmd := exec.Command(exe, "-settings")
+			if cmd.Start() == nil {
+				go func() {
+					_ = cmd.Wait()
+					if raw, e := os.ReadFile(filepath.Join(filepath.Dir(cfgPath), "language.txt")); e == nil {
+						_ = locale.Set(strings.TrimSpace(string(raw)))
+					}
+				}()
+			}
+		},
 		OpenDeck:   func() { _ = cards.Do(event.Action{Kind: event.OpenRelax}) },
 		SetEnabled: engine.SetEnabled,
 		ConfigPath: cfgPath,
@@ -144,19 +262,76 @@ func main() {
 
 // pump moves events from the source through the engine into the dispatcher
 // until the context is cancelled or the events channel closes.
-func pump(ctx context.Context, src watcher.Source, engine core.Engine, act actuator.Actuator) {
+func pump(ctx context.Context, src watcher.Source, engine core.Engine, act actuator.Actuator, limit *atomic.Int32) {
 	events := src.Events()
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	prefs := desktop.Read()
+	var pending event.Action
+	var openAt <-chan time.Time
+	var skipReturn bool
+	reset := filepath.Join(filepath.Dir(desktop.Path()), "reset.request")
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-openAt:
+			openAt = nil
+			select {
+			case <-pending.Cancel:
+				continue
+			default:
+			}
+			if prefs.Open {
+				_ = act.Do(pending)
+				skipReturn = false
+			}
+		case now := <-tick.C:
+			prefs = desktop.Read()
+			if cfg, _, err := config.LoadOrCreate(); err == nil {
+				engine.Configure(prefs.Open, cfg.PopupEnabled)
+			}
+			if os.Remove(reset) == nil {
+				engine.Expire(now.Add(365*24*time.Hour), time.Second)
+			}
+			engine.Expire(now, time.Duration(prefs.Timeout)*time.Minute)
 		case e, ok := <-events:
 			if !ok {
 				return
 			}
 			log.Printf("[main] event kind=%s agent=%s", e.Kind, e.Agent)
 
+			if e.Kind == event.SessionStarted {
+				if engine.Activity().Count == 0 {
+					prefs = desktop.Read()
+					if cfg, _, err := config.LoadOrCreate(); err == nil {
+						engine.Configure(prefs.Open, cfg.PopupEnabled)
+					}
+					rule := prefs.Rule(e.Agent)
+					limit.Store(int32(rule.Limit))
+					skipReturn = rule.Quiet
+				}
+			}
 			for _, a := range engine.Process(e) {
+				rule := prefs.Rule(e.Agent)
+				if a.Kind == event.OpenRelax {
+					openAt = nil
+					if !prefs.Open || rule.Quiet {
+						continue
+					}
+					if rule.Delay > 0 {
+						pending = a
+						skipReturn = true
+						openAt = time.After(time.Duration(rule.Delay) * time.Second)
+						continue
+					}
+				}
+				if a.Kind == event.RestoreIDE {
+					openAt = nil
+					if !prefs.Return || rule.Stay || skipReturn {
+						continue
+					}
+				}
 				_ = act.Do(a)
 			}
 		}

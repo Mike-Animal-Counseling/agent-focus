@@ -32,5 +32,18 @@ jobs:
       - name: Reachable vulnerability check
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
-      - name: build (release)
+      - name: Game and adapter tests
+        run: node --test scripts/agents.test.cjs scripts/arcade.test.cjs scripts/plugins.test.cjs
+      - name: Desktop layout, game and recovery checks
+        run: |
+          python -m pip install playwright pillow
+          python -m playwright install chromium --only-shell
+          python -B scripts/desktop_test.py
+      - name: Build unsigned preview
         run: go build -ldflags="-H windowsgui" -o AgentFocus.exe ./cmd/agentfocus
+      - name: Exercise ACP with an isolated tray and local peer
+        timeout-minutes: 3
+        run: |
+          python -B scripts/review_test.py ./AgentFocus.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B scripts/bridge_test.py ./AgentFocus.exe

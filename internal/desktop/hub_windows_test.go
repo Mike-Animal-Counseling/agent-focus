@@ -1,0 +1,85 @@
+package desktop
+
+import (
+	"agentfocus/internal/agents"
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestHubRoundTrip(t *testing.T) {
+	h := t.TempDir()
+	for _, k := range []string{"APPDATA", "LOCALAPPDATA", "USERPROFILE"} {
+		t.Setenv(k, h)
+	}
+	t.Setenv("CODEX_HOME", filepath.Join(h, ".codex"))
+	exe := filepath.Join(h, "Apps With Spaces", "AgentFocus.exe")
+	p := Preferences{Delay: 3, Timeout: 120, Language: "en", Connect: map[string]bool{}, Repair: map[string]bool{}, Rules: map[string]Rule{"opencode": {Delay: 3, Limit: 60, Stay: true}}}
+	for _, a := range managed {
+		p.Connect[a] = true
+		if extra(a) {
+			if e := atomic(target(h, a), []byte(`{"untouched":1234567890123456789}`)); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
+	if e := save(h, exe, "", p, nil); e != nil {
+		t.Fatal(e)
+	}
+	for _, a := range managed {
+		raw, e := os.ReadFile(target(h, a))
+		if e != nil || !connected(raw, a, exe) {
+			t.Fatal(a, e)
+		}
+		if plugin(a) && (!bytes.Contains(raw, []byte("export ")) || bytes.Contains(raw, []byte("__EXE__"))) {
+			t.Fatal(a)
+		}
+		p.Repair[a] = true
+	}
+	if e := save(h, exe, "", p, p.Connect); e != nil {
+		t.Fatal(e)
+	}
+	if Read().Rule("OpenCode").Limit != 60 {
+		t.Fatal("preference")
+	}
+	old := p.Connect
+	p.Connect = nil
+	if e := save(h, exe, "", p, old); e != nil {
+		t.Fatal(e)
+	}
+	for _, a := range managed {
+		raw, e := os.ReadFile(target(h, a))
+		if plugin(a) && !os.IsNotExist(e) || connected(raw, a, exe) {
+			t.Fatal(a)
+		}
+		if extra(a) && (!json.Valid(raw) || !bytes.Contains(raw, []byte("1234567890123456789")) || bytes.Contains(raw, []byte("AgentFocus.exe"))) {
+			t.Fatal(a)
+		}
+	}
+	if _, e := os.Stat(patchFile()); !os.IsNotExist(e) {
+		t.Fatal("overlay left")
+	}
+	if e := atomic(target(h, "pi"), []byte("user")); e != nil {
+		t.Fatal(e)
+	}
+	p.Connect = old
+	if save(h, exe, "", p, nil) == nil {
+		t.Fatal("overwrote foreign plugin")
+	}
+	if len(agents.All) < 26 {
+		t.Fatal("catalog")
+	}
+}
+func TestCatalogArtwork(t *testing.T) {
+	icons := brandIcons()
+	if len(icons) != len(agents.All)-1 {
+		t.Fatal("expected one icon per product")
+	}
+	for _, profile := range agents.All {
+		if profile.ID != "generic" && len(icons[profile.ID]) < 100 {
+			t.Fatal(profile.ID)
+		}
+	}
+}

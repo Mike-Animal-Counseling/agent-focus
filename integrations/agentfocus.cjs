@@ -35,6 +35,20 @@ function createAgentFocus(options = {}) {
     try { return await task() }
     finally { await job.stop() }
   }
-  return {begin,track}
+  async function review({tool,detail,signal}={}) {
+    if (agent!=='generic'||signal?.aborted||typeof tool!=='string'||typeof detail!=='string'||Buffer.byteLength(detail)>8192||Buffer.byteLength(tool)>128) return 'skip'
+    return new Promise(resolve=>{
+      const child=execFile(exe,['-hook',agent,'review'],{windowsHide:true,timeout:100000,maxBuffer:4096,signal},(err,out)=>{
+        if(err||signal?.aborted) return resolve('skip')
+        try {
+          const d=JSON.parse(out).decision
+          resolve(d==='allow'||d==='deny'?d:'skip')
+        } catch {resolve('skip')}
+      })
+      child.stdin.on('error',()=>resolve('skip'))
+      child.stdin.end(JSON.stringify({agent,tool,detail,mode:'decide',transport:'sdk',session_id:randomUUID(),request_id:randomUUID()}))
+    }).catch(()=>'skip')
+  }
+  return {begin,track,review}
 }
 module.exports = {createAgentFocus}

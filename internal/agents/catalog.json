@@ -1,9 +1,9 @@
 [
- {"id":"codex","name":"Codex","mode":"hook","bin":"codex","dir":".codex","mark":"Cx","color":"#5B6BFF"},
- {"id":"claude","name":"Claude Code","mode":"hook","bin":"claude","dir":".claude","mark":"CC","color":"#D97757"},
- {"id":"gemini","name":"Gemini CLI","mode":"hook","bin":"gemini","dir":".gemini","mark":"Gm","color":"#3B82F6","acp":["gemini","--acp"]},
+ {"id":"codex","review":"decide","name":"Codex","mode":"hook","bin":"codex","dir":".codex","mark":"Cx","color":"#5B6BFF"},
+ {"id":"claude","review":"decide","name":"Claude Code","mode":"hook","bin":"claude","dir":".claude","mark":"CC","color":"#D97757"},
+ {"id":"gemini","review":"veto","name":"Gemini CLI","mode":"hook","bin":"gemini","dir":".gemini","mark":"Gm","color":"#3B82F6","acp":["gemini","--acp"]},
  {"id":"opencode","name":"OpenCode","mode":"plugin","bin":"opencode","dir":".config/opencode","mark":"OC","color":"#211E24","acp":["opencode","acp"]},
- {"id":"deepseek","name":"DeepSeek Harness","mode":"plugin","bin":"dsh","dir":".dsh","mark":"DS","color":"#4D6BFE"},
+ {"id":"deepseek","review":"decide","name":"DeepSeek Harness","mode":"plugin","bin":"dsh","dir":".dsh","mark":"DS","color":"#4D6BFE"},
  {"id":"cursor","name":"Cursor","mode":"hook","bin":"cursor","dir":".cursor","mark":"Cu","color":"#1B1B22"},
  {"id":"copilot","name":"GitHub Copilot CLI","mode":"hook","bin":"copilot","dir":".copilot","mark":"GH","color":"#24292F","acp":["copilot","--acp","--stdio"]},
  {"id":"antigravity","name":"Antigravity","mode":"hook","bin":"agy","dir":".gemini/antigravity","mark":"Ag","color":"#3186FF","acp":["agy","acp"]},
@@ -24,5 +24,5 @@
  {"id":"continue","name":"Continue","mode":"run","bin":"cn","dir":".continue","mark":"Co","color":"#33333B"},
  {"id":"qoder","name":"Qoder CLI","mode":"acp","bin":"qoder","dir":".qoder","mark":"Qd","color":"#16A34A","acp":["qoder","--acp"]},
  {"id":"roo","name":"Roo Code","mode":"vsix","dir":".roo","mark":"Ro","color":"#2E2A4A"},
- {"id":"generic","name":"Custom Agent","mode":"sdk","mark":"+","color":"#6243DF"}
+ {"id":"generic","review":"decide","name":"Custom Agent","mode":"sdk","mark":"+","color":"#6243DF"}
 ]

@@ -3,7 +3,9 @@ package main
 import (
 	"agentfocus/internal/agents"
 	"agentfocus/internal/config"
+	rev "agentfocus/internal/review"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -72,7 +74,17 @@ func signalFrom(args []string, in io.Reader) (signalPayload, bool) {
 }
 
 func forward(args []string) {
-	if len(args) == 2 && args[1] == "review" && (args[0] == "claude" || args[0] == "gemini") {
+	if len(args) == 2 && args[1] == "review" && (args[0] == "deepseek" || args[0] == "generic") {
+		var q rev.Request
+		data, err := io.ReadAll(io.LimitReader(os.Stdin, 65537))
+		result := rev.Result{Decision: "skip"}
+		if err == nil && len(data) <= 65536 && json.Unmarshal(data, &q) == nil && q.Agent == args[0] && (q.Transport == "sdk" || q.Transport == "plugin") && q.Valid() {
+			result = askLocal(context.Background(), q)
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(result)
+		return
+	}
+	if len(args) == 2 && args[1] == "review" && rev.Hooks[args[0]].Event != "" {
 		fmt.Fprint(os.Stdout, review(args[0], os.Stdin))
 		return
 	}
@@ -98,22 +110,15 @@ func sendSignal(agent, kind, job string) bool {
 }
 
 func review(agent string, in io.Reader) string {
-	var p struct {
-		signalPayload
-		Tool  string `json:"tool_name"`
-		Input struct {
-			Command string `json:"command"`
-			Unsafe  bool   `json:"dangerouslyDisableSandbox,omitempty"`
-		} `json:"tool_input"`
-	}
+	var p rev.Packet
 	data, err := io.ReadAll(io.LimitReader(in, 8<<20))
-	if err != nil || len(data) >= 8<<20 || json.Unmarshal(data, &p) != nil || p.Session == "" || len(p.Session) > 512 || p.Input.Unsafe {
-		return "{}"
-	}
-	if !(agent == "claude" && p.Event == "PermissionRequest" && p.Tool == "Bash" || agent == "gemini" && p.Event == "BeforeTool" && p.Tool == "run_shell_command") {
+	if err != nil || len(data) >= 8<<20 || json.Unmarshal(data, &p) != nil {
 		return "{}"
 	}
 	p.Agent = agent
+	if _, ok := p.Normalize(); !ok {
+		return "{}"
+	}
 	res := post("approval", p, 110*time.Second)
 	if res == nil {
 		return "{}"
@@ -127,7 +132,7 @@ func review(agent string, in io.Reader) string {
 }
 
 func reviewOutput(agent, choice string) string {
-	if agent == "claude" && (choice == "allow" || choice == "deny") {
+	if rev.Hooks[agent].Mode == "decide" && (choice == "allow" || choice == "deny") {
 		return `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"` + choice + `"}}}`
 	}
 	if agent == "gemini" && choice == "deny" {
@@ -136,6 +141,9 @@ func reviewOutput(agent, choice string) string {
 	return "{}"
 }
 func post(endpoint string, p any, timeout time.Duration) *http.Response {
+	return postCtx(context.Background(), endpoint, p, timeout)
+}
+func postCtx(ctx context.Context, endpoint string, p any, timeout time.Duration) *http.Response {
 	path, err := config.Path()
 	if err != nil {
 		return nil
@@ -149,7 +157,7 @@ func post(endpoint string, p any, timeout time.Duration) *http.Response {
 		return nil
 	}
 	data, _ := json.Marshal(p)
-	req, err := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/%s", cfg.HookServerPort, endpoint), bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("http://127.0.0.1:%d/%s", cfg.HookServerPort, endpoint), bytes.NewReader(data))
 	if err != nil {
 		return nil
 	}
@@ -161,4 +169,18 @@ func post(endpoint string, p any, timeout time.Duration) *http.Response {
 		return nil
 	}
 	return res
+}
+
+func askLocal(ctx context.Context, q rev.Request) rev.Result {
+	skip := rev.Result{Decision: "skip"}
+	res := postCtx(ctx, "approval", q, 95*time.Second)
+	if res == nil {
+		return skip
+	}
+	defer res.Body.Close()
+	var result rev.Result
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 1024)).Decode(&result) != nil {
+		return skip
+	}
+	return q.Decide(result.Decision)
 }

@@ -83,3 +83,63 @@ func TestCatalogArtwork(t *testing.T) {
 		}
 	}
 }
+
+func TestApprovalRegistrationMigration(t *testing.T) {
+	h := t.TempDir()
+	for _, k := range []string{"APPDATA", "LOCALAPPDATA", "USERPROFILE"} {
+		t.Setenv(k, h)
+	}
+	exe := filepath.Join(h, "AgentFocus.exe")
+	old := legacyDeepSeek(exe)
+	if err := atomic(target(h, "deepseek"), old); err != nil {
+		t.Fatal(err)
+	}
+	if !connected(old, "deepseek", exe) || connected(append(old, ' '), "deepseek", exe) {
+		t.Fatal("unexpected plugin ownership")
+	}
+	p := Preferences{Delay: 3, Timeout: 120, Language: "en", Connect: map[string]bool{"claude": true, "deepseek": true, "gemini": true}, Repair: map[string]bool{"deepseek": true}, Rules: map[string]Rule{}}
+	if err := save(h, exe, "", p, map[string]bool{"deepseek": true}); err != nil {
+		t.Fatal(err)
+	}
+	read := func(id string) []byte {
+		data, e := os.ReadFile(target(h, id))
+		if e != nil {
+			t.Fatal(e)
+		}
+		return data
+	}
+	if !bytes.Contains(read("deepseek"), []byte("approval/request")) || bytes.Contains(read("gemini"), []byte("BeforeTool")) {
+		t.Fatal("incorrect migration")
+	}
+	raw := bytes.ReplaceAll(read("claude"), []byte("^(Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__[A-Za-z0-9_.-]+__[A-Za-z0-9_.-]+)$"), []byte("^Bash$"))
+	if !bytes.Contains(raw, []byte("^Bash$")) {
+		t.Fatal("missing matcher")
+	}
+	if err := atomic(target(h, "claude"), raw); err != nil {
+		t.Fatal(err)
+	}
+	p.Repair = nil
+	for _, on := range []bool{true, false} {
+		p.Rules["gemini"] = Rule{ReviewVeto: on}
+		if e := save(h, exe, "", p, p.Connect); e != nil {
+			t.Fatal(e)
+		}
+		if bytes.Contains(read("gemini"), []byte("BeforeTool")) != on || bytes.Count(read("claude"), []byte("claude review")) != 1 || !bytes.Contains(read("claude"), []byte("mcp__")) {
+			t.Fatal("stale registration")
+		}
+	}
+}
+
+func TestCodexReviewPath(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "AgentFocus.exe")
+	raw, err := codexBlock(nil, exe, true)
+	if err != nil || !connected(raw, "codex", exe) {
+		t.Fatal(err)
+	}
+	if connected(bytes.Replace(raw, []byte(exe), []byte(exe+".other"), 1), "codex", exe) {
+		t.Fatal("foreign executable")
+	}
+	if _, err := codexBlock(nil, exe+"\"bad", true); err == nil {
+		t.Fatal("quoted path")
+	}
+}

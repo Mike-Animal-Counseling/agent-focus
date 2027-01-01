@@ -72,15 +72,81 @@ export default {
 // @deepseek
 export const name = 'agentfocus'
 export const inject = ['sessions']
-export function apply(ctx) {
-  const flow = lifecycle()
-  ctx.on('session/event', (session, event) => {
-    if (event.type === 'turn/start') flow.send(session.id, 'start')
-    if (event.type === 'turn/end') flow.send(session.id, 'stop')
-  })
-  ctx.effect(() => () => flow.close())
+
+// The web overlay owns no credentials. Only match the exact active tool call.
+function ask(packet, signal) {
+  return new Promise(resolve => {
+    const child = execFile(executable, ['-hook', agent, 'review'],
+      { windowsHide: true, timeout: 100000, maxBuffer: 4096, signal }, (err, out) => {
+        if (err) return resolve('skip')
+        try { resolve(JSON.parse(out).decision) } catch { resolve('skip') }
+      })
+    child.stdin.on('error', () => resolve('skip'))
+    child.stdin.end(JSON.stringify(packet))
+  }).catch(() => 'skip')
 }
-// @pi
+export function apply(ctx) {
+  const flow = lifecycle(), sessions = new Map()
+  function clear(session) {
+    const state = sessions.get(session)
+    if (!state) return
+    for (const call of state.calls.values()) call?.abort?.abort()
+    sessions.delete(session)
+  }
+  ctx.on('session/event', (session, event) => {
+    if (event.type === 'turn/start') {
+      flow.send(session.id, 'start')
+      clear(session)
+      if (sessions.size < 256) sessions.set(session, {id:randomUUID(), calls:new Map()})
+    }
+    if (event.type === 'turn/end') {
+      flow.send(session.id, 'stop')
+      clear(session)
+    }
+    const calls = sessions.get(session)?.calls, data = event.data
+    if (!calls || typeof data?.callId !== 'string' || !data.callId) return
+    const key = data.callId
+    if (event.type === 'tool/result' || event.type === 'tool/call' && calls.has(key)) {
+      calls.get(key)?.abort?.abort()
+      if (calls.has(key)) calls.set(key, null)
+    } else if (event.type === 'tool/call' && calls.size < 128 && typeof data.arguments === 'string' && Buffer.byteLength(data.arguments, "utf8") <= 8192) {
+      calls.set(key, {name:data.name, args:data.arguments})
+    }
+  })
+  ctx.on('approval/request', async (req, next) => {
+    const signal=req.signal
+    if (signal?.aborted) return 'cancelled'
+    const state=sessions.get(req.agent?.session), call=state?.calls.get(req.callId)
+    if (!call || call.name!==req.toolName || call.abort) return next()
+    let detail
+    try {
+      const args=JSON.parse(call.args)
+      if (!args || Array.isArray(args) || typeof args!=='object') return next()
+      // Keep exact numbers and escapes from the original request.
+      detail=(req.reason ? req.reason+'\n\n' : '')+call.args
+    } catch { return next() }
+    if (typeof call.name!=='string' || Buffer.byteLength(call.name)>128 || Buffer.byteLength(detail)>8192) return next()
+    const controller=call.abort=new AbortController()
+    const cancel=()=>controller.abort()
+    signal?.addEventListener('abort',cancel,{once:true})
+    let decision
+    try {
+      decision=await ask({agent,transport:'plugin',mode:'decide',session_id:state.id,
+        request_id:randomUUID(),tool:call.name,detail},controller.signal)
+    } finally {
+      signal?.removeEventListener('abort',cancel)
+      if (call.abort===controller) delete call.abort
+    }
+    if (controller.signal.aborted || signal?.aborted) return 'cancelled'
+    if (decision==='allow') return 'allowed-once'
+    if (decision==='deny') return 'rejected'
+    return next()
+  }, {prepend:true})
+  ctx.effect(() => () => {
+    for (const session of sessions.keys()) clear(session)
+    return flow.close()
+  })
+}// @pi
 export default function agentFocus(pi) {
   const flow = lifecycle()
   pi.on('agent_start', () => { flow.send('pi', 'start') })

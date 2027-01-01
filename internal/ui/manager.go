@@ -1,5 +1,7 @@
 package ui
 
+import "context"
+
 // Manager owns a single dedicated goroutine on which all Win32 UI runs (dialogs
 // and the countdown window). Win32 windows are thread-affine and the modal
 // dialogs serialize naturally, so funnelling every UI call through one goroutine
@@ -36,6 +38,10 @@ func (m *Manager) Run(stop <-chan struct{}) {
 		case r := <-m.reqs:
 			switch {
 			case r.approval != nil:
+				if r.approval.Context != nil && r.approval.Context.Err() != nil {
+					r.resp <- DecisionSkip
+					continue
+				}
 				d := showApprovalDialog(*r.approval)
 				r.resp <- d
 			case r.countdown > 0:
@@ -51,8 +57,22 @@ func (m *Manager) Run(stop <-chan struct{}) {
 // goroutine, including concurrently — requests queue and run one at a time.
 func (m *Manager) RequestApproval(req ApprovalRequest) Decision {
 	resp := make(chan Decision, 1)
-	m.reqs <- uiRequest{approval: &req, resp: resp}
-	return <-resp
+	if req.Context == nil {
+		req.Context = context.Background()
+	}
+	select {
+	case m.reqs <- uiRequest{approval: &req, resp: resp}:
+	case <-req.Context.Done():
+		return DecisionSkip
+	default:
+		return DecisionSkip
+	}
+	select {
+	case result := <-resp:
+		return result
+	case <-req.Context.Done():
+		return DecisionSkip
+	}
 }
 
 // Countdown shows the "completing, jumping back in N seconds" window and blocks
@@ -61,13 +81,4 @@ func (m *Manager) Countdown(seconds int, cancel <-chan struct{}) {
 	done := make(chan struct{})
 	m.reqs <- uiRequest{countdown: seconds, done: done, cancel: cancel}
 	<-done
-}
-
-// Approve implements watcher.Approver: shows the approval dialog for command and
-// returns the decision as "allow", "deny", or "skip".
-func (m *Manager) ApproveAgent(agent, command string) string {
-	return string(m.RequestApproval(ApprovalRequest{Agent: agent, Command: command}))
-}
-func (m *Manager) Approve(command string) string {
-	return string(m.RequestApproval(ApprovalRequest{Command: command}))
 }

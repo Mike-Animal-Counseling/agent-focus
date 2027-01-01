@@ -3,6 +3,7 @@ package bridge
 
 import (
 	"agentfocus/internal/agents"
+	"agentfocus/internal/review"
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
@@ -49,14 +50,8 @@ func (m *Monitor) observe(client bool, line []byte) {
 	if json.Unmarshal(line, &packet) != nil || packet.RPC != "2.0" || len(packet.ID) == 0 || len(packet.ID) > 1024 || len(packet.Params.Session) > 2048 {
 		return
 	}
-	id := string(packet.ID)
-	if id[0] == '"' {
-		var s string
-		if json.Unmarshal(packet.ID, &s) != nil {
-			return
-		}
-		id = "s" + s
-	} else if id[0] != '-' && (id[0] < '0' || id[0] > '9') {
+	id, ok := rpcID(packet.ID)
+	if !ok {
 		return
 	}
 	m.mu.Lock()
@@ -157,7 +152,7 @@ func (t *tap) Write(p []byte) (int, error) {
 
 // Run accepts only explicit user-provided argv. No shell parsing or command
 // execution from the settings WebView is permitted.
-func Run(acp bool, args []string, send Send) int {
+func Run(acp bool, args []string, send Send, ask review.Ask) int {
 	if len(args) < 3 || args[0] == "" || agents.Name(args[0]) == "" || args[1] != "--" || args[2] == "" {
 		fmt.Fprintln(os.Stderr, "AgentFocus: expected <agent-id> -- <executable> [args...]")
 		return 2
@@ -180,13 +175,21 @@ func Run(acp bool, args []string, send Send) int {
 		}
 	})
 	var input io.WriteCloser
+	var client io.Writer
+	var route *router
 	if acp {
 		var err error
 		input, err = cmd.StdinPipe()
 		if err != nil {
 			return 1
 		}
+		client = &tap{dst: input, m: m, client: true}
 		cmd.Stdout = &tap{dst: os.Stdout, m: m}
+		if ask != nil && agents.HasACP(args[0]) {
+			route = newRouter(args[0], ask, client, os.Stdout)
+			client = route.in
+			cmd.Stdout = &tap{dst: route.out, m: m}
+		}
 	} else {
 		cmd.Stdin = os.Stdin
 		cmd.Stdout = os.Stdout
@@ -198,7 +201,14 @@ func Run(acp bool, args []string, send Send) int {
 		return 1
 	}
 	if acp {
-		go func() { defer input.Close(); _, _ = io.Copy(&tap{dst: input, m: m, client: true}, os.Stdin) }()
+		go func() {
+			defer input.Close()
+			_, _ = io.Copy(client, os.Stdin)
+			if route != nil {
+				route.close()
+				route.in.finish()
+			}
+		}()
 	} else {
 		m.tasks["process"] = m.prefix
 		m.notify("start", m.prefix)
@@ -212,6 +222,10 @@ func Run(acp bool, args []string, send Send) int {
 		case <-tick.C:
 			m.beat()
 		case err := <-exited:
+			if route != nil {
+				route.close()
+				route.out.finish()
+			}
 			m.finish()
 			m.mu.Lock()
 			m.notify = func(string, string) {}

@@ -46,3 +46,12 @@ func ID(name string) string {
 	}
 	return ""
 }
+
+func HasACP(id string) bool {
+	for _, p := range All {
+		if p.ID == id {
+			return len(p.ACP) > 0
+		}
+	}
+	return false
+}

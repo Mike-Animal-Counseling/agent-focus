@@ -24,10 +24,13 @@ import (
 var adapter string
 
 type Rule struct {
-	Delay int
-	Limit int
-	Stay  bool
-	Quiet bool
+	NoReview   bool
+	ReviewACP  bool
+	ReviewVeto bool
+	Delay      int
+	Limit      int
+	Stay       bool
+	Quiet      bool
 }
 
 func (p Preferences) Rule(name string) Rule { return p.Rules[agents.ID(name)] }
@@ -143,7 +146,10 @@ func knownPreview(exe, source string) bool {
 		return false
 	}
 	switch fmt.Sprintf("%x", sha256.Sum256(old)) {
-	case "242831990916cae719b97588ccaf95847aa142398b51284c2b323b7266979954",
+	case "53088c3ae4cf270bd327a06ab5364308722f3e0c1aee0a3afa2588b682fe8c09",
+		"31e916e6182e90cef5b09d5ed718cb7304f9bb17dc28577f4f8604e32278dadd",
+		"da36d579f5f3bcaa7d7c7ac92a9709b05271bd24fadd7a2e1748b5d5843a8f46",
+		"242831990916cae719b97588ccaf95847aa142398b51284c2b323b7266979954",
 		"4b1886ffbf95e4b197d0b758205e0d8978089d11a1234884c78e8755b00e4bd4",
 		"bdb84bb8da8971ad90a7b60552a88981ea310f2976e8608f1b2efe0dafe236c6",
 		"2c690b5b8f8c6e11f41e219ddf27ff0c37d8b030a24e53a2d5727c57ceb49ec3":
@@ -202,4 +208,31 @@ func liveState() any {
 		return nil
 	}
 	return info
+}
+
+// Match only the exact previously generated adapter when upgrading.
+func previousDeepSeek(raw []byte, exe string) bool {
+	if bytes.Equal(raw, legacyDeepSeek(exe)) {
+		return true
+	}
+	// The earlier development build has a path-dependent header and a fixed web adapter.
+	base, _, _ := strings.Cut(strings.ReplaceAll(adapter, "\r\n", "\n"), "// @")
+	path, _ := json.Marshal(exe)
+	prefix := []byte(strings.NewReplacer("__EXE__", string(path), "__AGENT__", "deepseek").Replace(base))
+	return bytes.HasPrefix(raw, prefix) && fmt.Sprintf("%x", sha256.Sum256(raw[len(prefix):])) == "e9a9ffaf026e8af971a6777eaa88a3c4cce4183bc41378802a36f820a47aef68"
+}
+func legacyDeepSeek(exe string) []byte {
+	base, _, _ := strings.Cut(strings.ReplaceAll(adapter, "\r\n", "\n"), "// @")
+	path, _ := json.Marshal(exe)
+	return []byte(strings.NewReplacer("__EXE__", string(path), "__AGENT__", "deepseek").Replace(base + `export const name = 'agentfocus'
+export const inject = ['sessions']
+export function apply(ctx) {
+  const flow = lifecycle()
+  ctx.on('session/event', (session, event) => {
+    if (event.type === 'turn/start') flow.send(session.id, 'start')
+    if (event.type === 'turn/end') flow.send(session.id, 'stop')
+  })
+  ctx.effect(() => () => flow.close())
+}
+`))
 }

@@ -13,6 +13,7 @@ import (
 	"agentfocus/internal/bridge"
 	"agentfocus/internal/deck"
 	"agentfocus/internal/desktop"
+	rev "agentfocus/internal/review"
 	"agentfocus/internal/updater"
 	"context"
 	"fmt"
@@ -44,12 +45,37 @@ type reviewGate struct {
 	enabled func() bool
 }
 
-func (g reviewGate) Approve(cmd string) string { return g.ApproveAgent("", cmd) }
-func (g reviewGate) ApproveAgent(agent, cmd string) string {
-	if !g.enabled() {
-		return "skip"
+func (g reviewGate) Review(ctx context.Context, q rev.Request) rev.Result {
+	skip := rev.Result{Decision: "skip"}
+	if !q.Valid() || !g.enabled() {
+		return skip
 	}
-	return g.ui.ApproveAgent(agent, cmd)
+	rule := desktop.Read().Rules[q.Agent]
+	if rule.Quiet || q.Transport == "acp" && !rule.ReviewACP || q.Mode == "veto" && !rule.ReviewVeto || q.Transport != "acp" && q.Mode == "decide" && rule.NoReview {
+		return skip
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		ticker := time.NewTicker(250 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if !g.enabled() {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	result := g.ui.RequestApproval(ui.ApprovalRequest{Agent: agents.Name(q.Agent), Mode: q.Mode, Tool: q.Tool, Command: q.Detail, Context: ctx})
+	if ctx.Err() != nil || !g.enabled() {
+		return skip
+	}
+	return q.Decide(string(result))
 }
 
 func main() {
@@ -65,7 +91,11 @@ func main() {
 		return
 	}
 	if len(os.Args) > 1 && (os.Args[1] == "-acp" || os.Args[1] == "-run") {
-		os.Exit(bridge.Run(os.Args[1] == "-acp", os.Args[2:], sendSignal))
+		var ask rev.Ask
+		if os.Args[1] == "-acp" && len(os.Args) > 2 && agents.HasACP(os.Args[2]) && desktop.Read().Rules[os.Args[2]].ReviewACP {
+			ask = askLocal
+		}
+		os.Exit(bridge.Run(os.Args[1] == "-acp", os.Args[2:], sendSignal, ask))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "-hook" {
 		forward(os.Args[2:])

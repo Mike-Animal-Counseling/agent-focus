@@ -42,7 +42,7 @@ function showAgent(a){
   }
   box.setAttribute('aria-label',a.name+' · '+transport(a));box.onfocus=()=>box.select()
  }
- if(a.id==='claude')say('Bash 请求授权时可允许一次、拒绝或跳过。|Bash 要求授權時可允許一次、拒絕或略過。|Allow one Bash request, deny it or skip to Claude Code.|Bash の許可要求を一度だけ許可、拒否、またはスキップできます。')
+ if(a.id==='claude')say('可审查 Bash、文件编辑和 MCP 工具。完整参数可能显示在屏幕上。|可審查 Bash、檔案編輯和 MCP 工具。完整參數可能顯示在螢幕上。|Review Bash, file edits and MCP calls. Tool inputs may appear on screen.|Bash、ファイル編集、MCP の要求を確認できます。入力内容が画面に表示されます。')
  if(a.id==='gemini')say('Hook 模式可拦截 Shell 命令。继续后仍需通过 Gemini CLI 的权限检查。|Hook 模式可攔截 Shell 指令。繼續後仍需通過 Gemini CLI 的權限檢查。|Hooks can block shell calls. Gemini CLI still checks permissions if you continue.|フックでシェル実行を拒否できます。続行すると Gemini CLI が権限を確認します。')
  if(managed(a))say('在列表启用后保存，重启助手并审核权限。仅移除本安装创建的接入。|在清單啟用後儲存，重新啟動助手並檢查權限。僅移除此安裝建立的連接。|Enable in the list, save, then restart and review permissions. Only this installation’s hooks are removed.|一覧で有効にして保存後、再起動して権限を確認してください。')
  if(a.experimental)say('实验性接入。请先核对客户端版本和 Hook 格式。|實驗性連接。請核對版本與 Hook 格式。|Experimental. Check your client’s hook format first.|試験的な連携です。フック形式を確認してください。')
@@ -51,6 +51,7 @@ function showAgent(a){
  }
  if(a.id==='deepseek'){
   say('保存后用以下命令启动 Harness Web，桌面版不会自动加载此插件。|儲存後用以下指令啟動 Harness Web，桌面版不會自動載入。|After saving, start Harness Web with this overlay. Desktop does not load it automatically.|保存後、この設定で Harness Web を起動。デスクトップ版は自動読込しません。')
+  say('实验性授权仅适用于网页插件收到且能匹配的工具请求。其他请求仍由网页处理。|實驗性授權僅適用於可配對的網頁工具請求。|Experimental. Only matching requests delivered to the web plugin qualify. Others stay in Harness.|試験機能です。Web プラグインで照合できた要求だけを扱います。')
   snippet('dsh web --patch '+quote(model.Patch))
  }
  if(a.acp||a.mode==='client'){
@@ -72,6 +73,13 @@ function showAgent(a){
   menu.value=rule[key];menu.onchange=()=>{rule[key]=Number(menu.value);dirty()}
  }
  if(a.mode!=='client'){
+  if(a.review==='decide'){
+   const row=el(d,'label','',t('单次授权弹窗|單次授權彈窗|One-time approval dialogs|単発の承認ダイアログ'))
+   toggle(row,{get enabled(){return !rule.NoReview},set enabled(on){rule.NoReview=!on}},'enabled')
+  }
+  if(a.review==='veto')field('ReviewVeto','每条 Shell 命令执行前检查|每條 Shell 指令執行前檢查|Check every shell call|全シェル操作を確認')
+  if(a.acp)say('默认由客户端授权。开启后请重启 ACP 连接。完整工具参数可能显示在屏幕上。|預設由用戶端授權。開啟後請重啟 ACP 連線。工具參數可能顯示在螢幕上。|Off by default. Restart the ACP connection after enabling. Tool inputs may appear on screen.|既定ではオフです。有効化後に ACP 接続を再起動してください。ツールの入力が画面に表示されます。')
+  if(a.acp)field('ReviewACP','ACP 单次授权弹窗 · 实验|ACP 單次授權彈窗 · 實驗|ACP one-time decisions · Beta|ACP の単発承認 · ベータ')
   field('Delay','等待多久后弹出|等待多久後彈出|Show deck after|表示まで',[0,3,10,30,60])
   field('Limit','推荐活动时长|推薦活動時長|Activity duration|プレイ時間',[0,30,60,180])
   field('Quiet','仅记录任务|僅記錄任務|Track silently|記録のみ')
@@ -127,7 +135,7 @@ function hub(){
    const r=el(list,'div','agent'),who=el(r,'button','who')
    badge(who,a)
    const label=el(who,'span','',a.name)
-   el(label,'small','',transport(a)+(a.experimental?' · Beta':''))
+   el(label,'small','',transport(a)+(a.review==='decide'?' · '+t('授权|授權|Approval|承認'):a.review==='veto'?' · '+t('拦截|攔截|Veto|拒否'):'')+(a.experimental?' · Beta':''))
    who.onclick=()=>showAgent(a);who.dataset.focus=a.id
    const s=stats(a),on=p.Connect[a.id]
    let state=s?.waiting?'等待授权|等待授權|Permission|承認待ち':s?.active?'运行中|執行中|Active|実行中':on!==installed[a.id]?'待保存|待儲存|Unsaved|未保存':on?'已配置|已設定|Configured|設定済み':model.Detected[a.id]?'已检测|已偵測|Detected|検出済み':managed(a)?'未检测|未偵測|Not detected|未検出':'手动接入|手動連接|Manual|手動'

@@ -2,6 +2,7 @@ package watcher
 
 import (
 	"agentfocus/internal/agents"
+	"agentfocus/internal/review"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -15,8 +16,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"agentfocus/internal/event"
 )
@@ -25,7 +24,7 @@ import (
 // until the user chooses and returns "allow", "deny", or "skip". It must be safe
 // for concurrent calls (the UI layer serializes them).
 type Approver interface {
-	Approve(command string) string
+	Review(context.Context, review.Request) review.Result
 }
 
 // httpSource is a watcher.Source that receives Codex hook payloads over HTTP
@@ -166,15 +165,8 @@ func (h *httpSource) handleHook(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleApproval handles a PermissionRequest synchronously: it shows the
-// approval dialog, blocks until the user decides, and returns the decision as
-// JSON {"decision":"allow|deny|skip"}. The hook script translates that into the
-// format Codex expects on the hook's stdout.
-//
-// Concurrency: multiple PermissionRequests may arrive at once (parallel tool
-// calls). Each runs in its own HTTP handler goroutine and calls the Approver,
-// which serializes the actual dialogs (one at a time) — so requests queue
-// naturally rather than popping overlapping dialogs.
+// Each authenticated request gets a deadline covering both the UI queue and the dialog.
+// On cancellation or expiry, authorization stays with the original client.
 func (h *httpSource) handleApproval(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -186,32 +178,22 @@ func (h *httpSource) handleApproval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, ok := parseHookPayloadRaw(body)
-	command := p.ToolInput.Command
-	invalid := strings.IndexFunc(command, func(c rune) bool {
-		return (unicode.IsControl(c) && c != '\n' && c != '\t') || unicode.Is(unicode.Cf, c) || c == utf8.RuneError
-	}) >= 0
-	if !ok || invalid || strings.TrimSpace(command) == "" || len(command) > 8192 {
-		http.Error(w, "Invalid command", http.StatusBadRequest)
+	q, ok := review.Decode(body)
+	if !ok {
+		http.Error(w, "Invalid review", http.StatusBadRequest)
 		return
 	}
-	decision := "skip"
-	if p.Agent == "" || p.Agent == "codex" {
-		if h.approver != nil {
-			decision = h.approver.Approve(command)
-		}
-	} else if a, ok := h.approver.(interface{ ApproveAgent(string, string) string }); ok && p.SessionID != "" && len(p.SessionID) <= 512 {
-		switch {
-		case p.Agent == "claude" && p.HookEventName == "PermissionRequest" && p.ToolName == "Bash":
-			decision = a.ApproveAgent("Claude Code", command)
-		case p.Agent == "gemini" && p.HookEventName == "BeforeTool" && p.ToolName == "run_shell_command":
-			decision = a.ApproveAgent("Gemini CLI", command)
+	result := review.Result{Decision: "skip"}
+	if h.approver != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		defer cancel()
+		r := h.approver.Review(ctx, q)
+		if ctx.Err() == nil {
+			result = q.Decide(r.Decision)
 		}
 	}
-
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]string{"decision": decision})
+	_ = json.NewEncoder(w).Encode(result)
 }
 
 func (h *httpSource) Stop() {
@@ -219,16 +201,6 @@ func (h *httpSource) Stop() {
 		h.cancel()
 	}
 	<-h.done
-}
-
-// parseHookPayloadRaw decodes the raw hook JSON into the struct without mapping
-// to an event. Used by the approval handler to read tool_input.command.
-func parseHookPayloadRaw(data []byte) (hookPayload, bool) {
-	var p hookPayload
-	if err := json.Unmarshal(data, &p); err != nil {
-		return hookPayload{}, false
-	}
-	return p, true
 }
 
 func (h *httpSource) routes(api http.Handler) http.Handler {
@@ -281,10 +253,6 @@ type hookPayload struct {
 	SessionID     string `json:"session_id"`
 	TurnID        string `json:"turn_id"`
 	HookEventName string `json:"hook_event_name"`
-	ToolName      string `json:"tool_name"`
-	ToolInput     struct {
-		Command string `json:"command"`
-	} `json:"tool_input"`
 }
 
 // parseHookPayload decodes a Codex hook JSON payload and maps it to an

@@ -1,5 +1,7 @@
 package ui
 
+import "context"
+
 // Decision is the user's choice in the approval dialog.
 type Decision string
 
@@ -14,6 +16,8 @@ const (
 
 // ApprovalRequest carries what the approval dialog needs to show.
 type ApprovalRequest struct {
+	Context    context.Context
+	Mode, Tool string
 	// Command is the shell command Codex wants to run (from tool_input.command).
 	Agent   string
 	Command string

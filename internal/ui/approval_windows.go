@@ -4,10 +4,13 @@ package ui
 
 import (
 	"agentfocus/internal/locale"
+	"context"
 	"encoding/binary"
 	"log"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -61,27 +64,55 @@ func buildButtons(ids []int32, texts []*uint16) []byte {
 
 // showApprovalDialog shows the Allow/Deny/Skip task dialog and returns the
 // user's choice. Must run on the UI goroutine.
+var dialogIDs atomic.Uint64
+var dialogContexts sync.Map
+var postDialogMessage = user32.NewProc("PostMessageW")
+var dialogTimer = windows.NewCallback(func(hwnd, msg, w, l, key uintptr) uintptr {
+	if msg == 4 { // TDN_TIMER
+		if v, ok := dialogContexts.Load(key); ok && v.(context.Context).Err() != nil {
+			postDialogMessage.Call(hwnd, 0x400+102, idSkip, 0) // TDM_CLICK_BUTTON
+		}
+	}
+	return 0
+})
+
 func showApprovalDialog(req ApprovalRequest) Decision {
 	// Keep all UTF-16 strings alive for the duration of the call.
-	title := mustUTF16("AgentFocus")
+	title := mustUTF16("AgentFocus · " + req.Agent)
 	labels := locale.Current()
 	if req.Agent != "" {
 		labels.Prompt = strings.ReplaceAll(labels.Prompt, "Codex", req.Agent)
 		labels.Command = strings.ReplaceAll(labels.Command, "Codex", req.Agent)
 		labels.SkipHint = strings.ReplaceAll(labels.SkipHint, "Codex", req.Agent)
 	}
-	if req.Agent == "Gemini CLI" {
-		labels.Prompt = "Gemini CLI · BeforeTool"
-		labels.Allow, labels.SkipHint = "Continue", "Continue or Skip leaves the decision to Gemini CLI. Deny blocks this call."
+	if req.Mode == "decide" {
 		switch locale.Code() {
 		case "zh-CN":
-			labels.Allow, labels.SkipHint = "继续检查", "继续检查或跳过均交给 Gemini CLI 正常授权。拒绝会阻止本次调用。"
+			labels.Allow, labels.Deny, labels.SkipHint = "允许一次", "拒绝一次", "跳过后交给原客户端处理。"
 		case "zh-TW":
-			labels.Allow, labels.SkipHint = "繼續檢查", "繼續檢查或略過均交給 Gemini CLI 正常授權。拒絕會阻擋本次呼叫。"
+			labels.Allow, labels.Deny, labels.SkipHint = "允許一次", "拒絕一次", "略過後交給原用戶端處理。"
 		case "ja":
-			labels.Allow, labels.SkipHint = "確認を続ける", "続行またはスキップで Gemini CLI の通常の確認に戻ります。拒否すると今回の実行を止めます。"
+			labels.Allow, labels.Deny, labels.SkipHint = "今回のみ許可", "今回のみ拒否", "スキップすると元のクライアントに戻ります。"
+		default:
+			labels.Allow, labels.Deny, labels.SkipHint = "Allow once", "Deny once", "Skip to return this request to the original client."
 		}
 	}
+	if req.Tool != "" {
+		labels.Command = req.Tool
+	}
+	if req.Mode == "veto" {
+		labels.Prompt = req.Agent + " · " + req.Tool
+		labels.Allow, labels.SkipHint = "Continue", "Continue or Skip keeps normal permission checks. Deny blocks this call."
+		switch locale.Code() {
+		case "zh-CN":
+			labels.Allow, labels.SkipHint = "继续检查", "继续检查或跳过均交给原客户端正常授权。拒绝会阻止本次调用。"
+		case "zh-TW":
+			labels.Allow, labels.SkipHint = "繼續檢查", "繼續檢查或略過均交給原用戶端正常授權。拒絕會阻擋本次呼叫。"
+		case "ja":
+			labels.Allow, labels.SkipHint = "確認を続ける", "続行またはスキップで 元のアプリの通常の確認に戻ります。拒否すると今回の実行を止めます。"
+		}
+	}
+
 	instruction := mustUTF16(labels.Prompt)
 	content := mustUTF16(buildContent(req.Command, labels))
 	allow := mustUTF16(labels.Allow)
@@ -109,6 +140,14 @@ func showApprovalDialog(req ApprovalRequest) Decision {
 	// remaining fields (radio buttons, verification, expanded, footer,
 	// callback, cxWidth) left zero.
 
+	if req.Context != nil {
+		key := uintptr(dialogIDs.Add(1))
+		dialogContexts.Store(key, req.Context)
+		defer dialogContexts.Delete(key)
+		putU32(cfg, 20, tdfAllowDialogCancellation|0x800)
+		putRaw(cfg, 140, dialogTimer)
+		putRaw(cfg, 148, key)
+	}
 	var pressed int32
 	ret, _, _ := procTaskDialogIndirect.Call(
 		uintptr(unsafe.Pointer(&cfg[0])),

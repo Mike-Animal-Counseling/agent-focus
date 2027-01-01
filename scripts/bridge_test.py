@@ -6,18 +6,108 @@ from ctypes import wintypes as wt
 def send(packet):
     print(json.dumps(dict(jsonrpc="2.0", **packet)), flush=True)
 
+dialogs="--dialogs" in sys.argv
 if sys.argv[1] == "peer":
     for line in sys.stdin:
         p=json.loads(line)
         if p.get('method')=='session/prompt':
-            send(dict(id=p['id'],method='session/request_permission',params={'sessionId':'fixture'}))
+            params=dict(sessionId=p['params']['sessionId'])
+            if dialogs:
+                params.update(toolCall=dict(title="Edit demo",kind="edit",rawInput=dict(file="example.txt")),options=[
+                    dict(name="Yes",kind="allow_once",optionId="yes"),
+                    dict(name="No",kind="reject_once",optionId="no")])
+            send(dict(id=p['id'],method='session/request_permission',params=params))
         elif 'result' in p:
-            send(dict(id=p['id'],result={'stopReason':'end_turn'}))
+            send(dict(id=p['id'],result=p['result'] if dialogs else {'stopReason':'end_turn'}))
+        elif p.get('method')=='session/cancel':continue
         elif p.get('method')=='exit':
             sys.exit(17)
         else:
             send(dict(id=p['id'],result={'protocolVersion':1}))
     sys.exit(0)
+
+def test_dialogs(peer,app):
+    import queue
+    import threading
+    received=queue.Queue()
+    def reader():
+        for line in peer.stdout:
+            received.put(json.loads(line))
+    threading.Thread(target=reader,daemon=True).start()
+    def write(**p):
+        peer.stdin.write(json.dumps(dict(jsonrpc="2.0",**p))+'\n')
+        peer.stdin.flush()
+    owner="OpenCode"
+    def dialog():
+        found=[]
+        @ctypes.WINFUNCTYPE(wt.BOOL,wt.HWND,wt.LPARAM)
+        def visit(hwnd,_):
+            pid=wt.DWORD()
+            ctypes.windll.user32.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+            if pid.value==app.pid:
+                name=ctypes.create_unicode_buffer(128)
+                ctypes.windll.user32.GetWindowTextW(hwnd,name,128)
+                if name.value=='AgentFocus · '+owner:
+                    found.append(hwnd)
+            return True
+        ctypes.windll.user32.EnumWindows(visit,0)
+        return found
+    def wait_dialog(visible):
+        for _ in range(100):
+            handles=dialog()
+            if bool(handles)==visible:return handles
+            time.sleep(.05)
+        raise AssertionError(('OpenCode dialog',visible,app.poll(),peer.poll()))
+    try:
+        for idx,choice in enumerate(['cancel','no','yes','skip'],1):
+            write(method='session/prompt',id=idx,params={'sessionId':'fixture'})
+            hwnd,=wait_dialog(True)
+            assert received.empty()
+            if choice=='cancel':
+                write(method='session/cancel',params={'sessionId':'fixture'})
+            else:
+                ctypes.windll.user32.PostMessageW(hwnd,0x400+102,{'yes':101,'no':102,'skip':103}[choice],0)
+            packet=received.get(timeout=6)
+            wait_dialog(False)
+            if choice=='skip':
+                assert packet['method']=='session/request_permission'
+                write(id=idx,result={'outcome':{'outcome':'selected','optionId':'no'}})
+                packet=received.get(timeout=6)
+                choice='no'
+            outcome=packet['result']['outcome']
+            assert outcome==({'outcome':'cancelled'} if choice=='cancel' else {'outcome':'selected','optionId':choice})
+            check('OpenCode',0)
+        for agent,owner,tool,body in [
+            ('claude','Claude Code','Edit',dict(file_path='a.txt',old_string='a',new_string='b')),
+            ('claude','Claude Code','Write',dict(file_path='b.txt',content='one\r\ntwo')),
+            ('claude','Claude Code','mcp__demo__lookup',dict(query='example')),
+            ('codex','Codex','Bash',dict(command='echo demo')),
+            ('deepseek','DeepSeek Harness','write',None),
+            ('generic','Agent','preview',None)]:
+            packet=dict(session_id="fixture",hook_event_name="PermissionRequest",tool_name=tool,tool_input=body)
+            command=([exe,'-hook',agent,'review'] if body is not None else
+                     ['node',str(Path(__file__).resolve().with_name('review_peer.cjs')),exe,agent])
+            for button,decision in [(101,"allow"),(102,"deny"),(103,"skip")]:
+                with sp.Popen(command,stdin=sp.PIPE,stdout=sp.PIPE,env=env,cwd=tmp) as hook:
+                    try:
+                        if body is not None:hook.stdin.write(json.dumps(packet).encode())
+                        hook.stdin.close()
+                        hwnd,=wait_dialog(True)
+                        ctypes.windll.user32.PostMessageW(hwnd,0x400+102,button,0)
+                        hook.wait(7)
+                        reply=json.loads(hook.stdout.read() or b'{}')
+                        if body is None:assert reply==dict(decision=decision)
+                        elif button==103:assert reply=={}
+                        else:assert reply['hookSpecificOutput']['decision']==dict(behavior=decision)
+                        wait_dialog(False)
+                    finally:
+                        if hook.poll() is None:hook.terminate()
+        print("PASS Claude Edit, Write, MCP, Codex, DeepSeek plugin and Custom SDK native dialogs")
+        print("PASS Windows ACP dialog, cancel, deny, allow once, skip to client")
+    finally:
+        peer.stdin.close()
+        try:peer.wait(3)
+        except sp.TimeoutExpired:peer.terminate();peer.wait()
 
 def close_app(proc):
     @ctypes.WINFUNCTYPE(wt.BOOL,wt.HWND,wt.LPARAM)
@@ -50,11 +140,14 @@ with tempfile.TemporaryDirectory(prefix='af07-') as tmp:
     url=f'http://127.0.0.1:{port}/deck/state'
     d=Path(tmp)/'AgentFocus';d.mkdir()
     (d/'config.json').write_text(json.dumps(dict(hookServerPort=port,relaxEnabled=False)))
-    (d/'desktop.json').write_text(json.dumps(dict(Open=False,Return=False,Delay=3,Timeout=120,Language='en')))
+    (d/'desktop.json').write_text(json.dumps(dict(Open=False,Return=False,Delay=3,Timeout=120,Language='en',Rules=dict(opencode=dict(ReviewACP=dialogs)))))
     app=sp.Popen([exe],env=env,cwd=tmp)
     try:
         check('OpenCode',0)
-        peer=sp.Popen([exe,'-acp','opencode','--',sys.executable,'-B',str(Path(__file__).resolve()),'peer'],stdin=sp.PIPE,stdout=sp.PIPE,text=True,env=env,cwd=tmp)
+        peer=sp.Popen([exe,'-acp','opencode','--',sys.executable,'-B',str(Path(__file__).resolve()),'peer']+(['--dialogs'] if dialogs else []),stdin=sp.PIPE,stdout=sp.PIPE,text=True,env=env,cwd=tmp)
+        if dialogs:
+            test_dialogs(peer,app)
+            sys.exit(0)
         def rpc(**p):
             peer.stdin.write(json.dumps(dict(jsonrpc="2.0",**p))+'\n');peer.stdin.flush()
             return json.loads(peer.stdout.readline())

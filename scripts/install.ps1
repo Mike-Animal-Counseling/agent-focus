@@ -39,6 +39,10 @@ Write-Host ""
 # because it blocks waiting for the user's Allow/Deny/Skip decision.
 $cmd = "powershell -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File `"$hookScript`""
 
+$exe = Join-Path (Split-Path -Parent $PSScriptRoot) 'AgentFocus.exe'
+if ($exe -match '[''%!$]') { throw 'Unsupported executable path' }
+$reviewCmd = if (Test-Path -LiteralPath $exe) { '"'+$exe+'" -hook codex review' } else { $cmd }
+
 $beginMarker = '# === AgentFocus hooks (managed by install.ps1) ==='
 $endMarker   = '# === end AgentFocus hooks ==='
 
@@ -61,8 +65,8 @@ matcher = ".*"
 [[hooks.PermissionRequest.hooks]]
 type = "command"
 command = "true"
-command_windows = '$cmd'
-timeout = 86400
+command_windows = '$reviewCmd'
+timeout = 120
 statusMessage = "AgentFocus"
 
 [[hooks.Stop]]

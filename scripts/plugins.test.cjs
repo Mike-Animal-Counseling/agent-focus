@@ -6,13 +6,13 @@ const { randomUUID } = require('node:crypto')
 const { EventEmitter } = require('node:events')
 const vm = require('node:vm')
 const raw = readFileSync(path.join(__dirname,'../internal/desktop/adapter.mjs'),'utf8').replaceAll('\r\n','\n')
-function fixture(agent){
+function fixture(agent,exec){
  const calls=[],listeners={}
  const source=(raw.split('// @')[0]+raw.split('// @'+agent+'\n')[1].split('// @')[0])
   .replace(/^import .*$/gm,'').replace('__EXE__','"AgentFocus.exe"').replace('__AGENT__',agent)
   .replace('export default','module.exports.default =').replace('export function apply','module.exports.apply = function apply').replaceAll('export const','const')
  const module={exports:{}}
- vm.runInNewContext(source,{module,randomUUID,setInterval,clearInterval,AbortController,execFile:(exe,args,opt,cb)=>{calls.push(Array.from(args));cb()}})
+ vm.runInNewContext(source,{module,randomUUID,setInterval,clearInterval,AbortController,execFile:(exe,args,opt,cb)=>{calls.push(Array.from(args));if(args[2]==="review"&&exec)return exec(args,opt,cb);cb()}})
  return {plugin:module.exports, calls, listeners, ctx:{on:(k,f)=>listeners[k]=f,effect:f=>{listeners.close=f()}}}
 }
 function verify(calls,id){
@@ -51,7 +51,7 @@ test('OpenCode v1 and v2, abort on unload',async()=>{
 test('Roo Code extension listens locally and detaches',async()=>{
  const calls=[],api=new EventEmitter(),module={exports:{}}
  const vscode={workspace:{isTrusted:true,getConfiguration:()=>({get:()=>''})},env:{},extensions:{getExtension:()=>({isActive:true,exports:api})}}
- const modules={vscode,'node:path':path.win32,'node:crypto':{randomUUID},'node:child_process':{execFile:(exe,args,opt,cb)=>{calls.push(Array.from(args));cb()}}}
+ const modules={vscode,'node:path':path.win32,'node:crypto':{randomUUID},'node:child_process':{execFile:(exe,args,opt,cb)=>{calls.push(Array.from(args));if(args[2]==="review"&&exec)return exec(args,opt,cb);cb()}}}
  vm.runInNewContext(readFileSync(path.join(__dirname,'../integrations/roo/extension.cjs'),'utf8'),{exports:module.exports,require:k=>modules[k],process:{platform:'win32',env:{LOCALAPPDATA:'C:\\Fixture'}},setInterval,clearInterval})
  module.exports.activate({})
  api.emit('taskStarted','private');api.emit('taskActive','private');api.emit('taskAborted','private')
@@ -67,4 +67,43 @@ test('SDK preserves application results and exceptions when tray is unavailable'
  const job=sdk.begin()
  assert.equal(job.stop(),job.stop())
  await job.stop()
+})
+
+test('DeepSeek Web correlates tool calls, delegates on skip and cancels pending work',async()=>{
+ const packets=[]
+ let choice='allow',fallback=0
+ const {ctx,plugin,listeners}=fixture('deepseek',(args,opt,cb)=>({
+   stdin:{on(){},end(s){
+     packets.push(JSON.parse(s))
+     if(choice==='wait') opt.signal.addEventListener('abort',()=>cb(Error('aborted')))
+     else cb(null,JSON.stringify({decision:choice}))
+   }}
+ }))
+ plugin.apply(ctx)
+ const event=listeners['session/event'],ask=listeners['approval/request']
+ const session={id:'private'},other={id:'other'}
+ const req={agent:{session},toolName:'write',callId:'key'}
+ const next=()=>{fallback++;return 'native'}
+ try{
+   for(const s of [session,other])event(s,{type:'turn/start'})
+   event(session,{type:'tool/call',data:{callId:'key',name:'write',arguments:'{"file":"a.txt"}'}})
+   assert.equal(await ask({...req,agent:{session:other}},next),'native')
+   assert.equal(await ask({...req,toolName:'bash'},next),'native')
+   assert.equal(packets.length,0)
+   for(const [c,out] of [['allow','allowed-once'],['deny','rejected'],['skip','native']]){
+     choice=c
+     assert.equal(await ask(req,next),out)
+   }
+   assert.equal(fallback,3)
+   assert.equal(packets[0].transport,'plugin')
+   assert.equal(packets[0].detail,'{"file":"a.txt"}')
+   assert.ok(!JSON.stringify(packets).includes('private'))
+   choice='wait'
+   const ctrl=new AbortController()
+   const pending=ask({...req,signal:ctrl.signal},next)
+   ctrl.abort()
+   assert.equal(await pending,'cancelled')
+   event(session,{type:'tool/result',data:{callId:'key'}})
+   assert.equal(await ask(req,next),'native')
+ }finally{await listeners.close()}
 })

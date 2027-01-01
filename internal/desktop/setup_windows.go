@@ -3,6 +3,7 @@ package desktop
 import (
 	"agentfocus/internal/config"
 	"agentfocus/internal/locale"
+	"agentfocus/internal/review"
 	"agentfocus/scripts"
 	"bytes"
 	"encoding/json"
@@ -19,7 +20,7 @@ import (
 	"time"
 )
 
-const Version = "0.7.0"
+const Version = "0.7.1"
 
 var managed = []string{"windsurf", "trae", "droid", "codex", "claude", "gemini", "cursor", "copilot", "antigravity", "deepseek", "opencode", "pi"}
 var events = map[string][]string{"windsurf": {"pre_user_prompt", "post_cascade_response"}, "trae": {"UserPromptSubmit", "Stop"}, "droid": {"UserPromptSubmit", "Stop", "SessionEnd"}, "cursor": {"beforeSubmitPrompt", "stop"}, "copilot": {"userPromptSubmitted", "agentStop", "sessionEnd"}, "antigravity": {"PreInvocation", "Stop"}, "codex": {"UserPromptSubmit", "PermissionRequest", "Stop"}, "claude": {"UserPromptSubmit", "PermissionRequest", "Stop", "StopFailure", "SessionEnd"}, "gemini": {"BeforeAgent", "BeforeTool", "AfterAgent", "SessionEnd"}}
@@ -158,15 +159,20 @@ func codexBlock(raw []byte, exe string, on bool) ([]byte, error) {
 	cmd := "powershell -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File \"" + adapter + "\""
 	s = strings.TrimRight(s, "\n\r") + "\r\n\r\n" + first + "\r\n"
 	for _, ev := range events["codex"] {
+		eventCmd := cmd
 		timeout := 30
 		if ev == "PermissionRequest" {
-			timeout = 86400
+			timeout = 120
+			if strings.ContainsAny(exe, "'\r\n%$!") {
+				return nil, errors.New("unsupported characters")
+			}
+			eventCmd = fmt.Sprintf("\"%s\" -hook codex review", exe)
 		}
-		s += fmt.Sprintf("[[hooks.%s]]\r\nmatcher = \".*\"\r\n[[hooks.%s.hooks]]\r\ntype = \"command\"\r\ncommand = \"true\"\r\ncommand_windows = '%s'\r\ntimeout = %d\r\nstatusMessage = \"AgentFocus\"\r\n", ev, ev, cmd, timeout)
+		s += fmt.Sprintf("[[hooks.%s]]\r\nmatcher = \".*\"\r\n[[hooks.%s.hooks]]\r\ntype = \"command\"\r\ncommand = \"true\"\r\ncommand_windows = '%s'\r\ntimeout = %d\r\nstatusMessage = \"AgentFocus\"\r\n", ev, ev, eventCmd, timeout)
 	}
 	return []byte(s + last + "\r\n"), nil
 }
-func updateJSON(raw []byte, exe, a string, on bool) ([]byte, error) {
+func updateJSON(raw []byte, exe, a string, on bool, veto bool) ([]byte, error) {
 	if strings.ContainsAny(exe, "\r\n\"%$!"+string(rune(96))) {
 		return nil, errors.New("unsupported path")
 	}
@@ -193,7 +199,7 @@ func updateJSON(raw []byte, exe, a string, on bool) ([]byte, error) {
 	for _, ev := range events[a] {
 		var matcher any
 		if ev == "PermissionRequest" {
-			matcher = "^Bash$"
+			matcher = review.ClaudeMatcher
 		}
 		if ev == "BeforeTool" {
 			matcher = "^run_shell_command$"
@@ -210,7 +216,7 @@ func updateJSON(raw []byte, exe, a string, on bool) ([]byte, error) {
 		for _, item := range groups {
 			group, _ := item.(map[string]any)
 			list, _ := group["hooks"].([]any)
-			if len(list) == 1 && group["matcher"] == matcher {
+			if len(list) == 1 && (group["matcher"] == matcher || ev == "PermissionRequest" && group["matcher"] == "^Bash$") {
 				entry, _ := list[0].(map[string]any)
 				if entry["command"] == command && entry["type"] == "command" {
 					continue
@@ -218,7 +224,7 @@ func updateJSON(raw []byte, exe, a string, on bool) ([]byte, error) {
 			}
 			keep = append(keep, item)
 		}
-		if on {
+		if on && (ev != "BeforeTool" || veto) {
 			seconds := 5
 			if a == "gemini" {
 				seconds = 5000
@@ -241,7 +247,7 @@ func updateJSON(raw []byte, exe, a string, on bool) ([]byte, error) {
 }
 func connected(raw []byte, a, exe string) bool {
 	if plugin(a) {
-		return bytes.Equal(raw, pluginData(a, exe))
+		return bytes.Equal(raw, pluginData(a, exe)) || a == "deepseek" && bytes.Equal(raw, legacyDeepSeek(exe))
 	}
 	if extra(a) {
 		if len(raw) == 0 {
@@ -358,7 +364,7 @@ func save(home, exe, source string, p Preferences, prior map[string]bool) error 
 				return e
 			}
 		}
-		if on == prior[a] && !(on && (p.Repair[a] || source != "" && (a == "claude" || a == "gemini"))) {
+		if on == prior[a] && !(on && (p.Repair[a] || a == "gemini" || source != "" && (a == "deepseek" || a == "codex" || a == "claude"))) {
 			continue
 		}
 		if a == "deepseek" {
@@ -377,15 +383,18 @@ func save(home, exe, source string, p Preferences, prior map[string]bool) error 
 				return codexBlock(raw, exe, on)
 			}
 			if plugin(a) {
+				if a == "deepseek" && bytes.Equal(raw, legacyDeepSeek(exe)) {
+					raw = nil
+				}
 				return ownFile(raw, pluginData(a, exe), on)
 			}
 			if a == "droid" && filepath.Base(target(home, a)) == "hooks.json" {
 				if !json.Valid(bytes.TrimPrefix(raw, []byte{239, 187, 191})) {
 					return nil, errors.New("invalid hooks")
 				}
-				return updateJSON(raw, exe, "droid-flat", on)
+				return updateJSON(raw, exe, "droid-flat", on, false)
 			}
-			return updateJSON(raw, exe, a, on)
+			return updateJSON(raw, exe, a, on, p.Rules[a].ReviewVeto)
 		}); err != nil {
 			return err
 		}

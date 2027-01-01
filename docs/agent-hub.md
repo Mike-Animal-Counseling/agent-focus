@@ -1,6 +1,6 @@
-# AgentFocus 0.7.0 · Agent Hub preview
+# AgentFocus 0.7.1 · Agent Hub preview
 
-Windows x64, WebView2. This local preview is unsigned. The installer accepts the known 0.6.0 and 0.7.0 previews or the identical build, backs up the replaced file and refuses unknown existing executables. Quit the previous tray before upgrading. Keep the executable name AgentFocus-Setup.exe to launch setup, or run AgentFocus.exe -setup. The portable executable also supports -settings.
+Windows x64, WebView2. This preview is unsigned. The installer accepts the known 0.6.0 and 0.7.0 previews or the identical build, backs up the replaced file and refuses unknown existing executables. Quit the previous tray before upgrading. Keep the executable name AgentFocus-Setup.exe to launch setup, or run AgentFocus.exe -setup. The portable executable also supports -settings.
 
 ## Choose one connection per agent
 
@@ -8,11 +8,11 @@ Start the tray, open Settings → Agent Hub, then click the agent name. The list
 
 | Transport | Profiles | Setup and limits |
 |---|---|---|
-| Hooks | Codex, Claude Code, Gemini CLI | Enable and save. Restart the client and review hook trust. See command review below. |
+| Hooks | Codex, Claude Code, Gemini CLI | Enable and save. Restart the client and review hook trust. See approval settings below. |
 | Hooks | Cursor, GitHub Copilot CLI, Antigravity, Droid | Local user config. Cursor uses beforeSubmitPrompt/stop, Copilot CLI uses userPromptSubmitted/agentStop/sessionEnd. Antigravity starts at PreInvocation and ignores child conversations with a different root. Droid respects existing standalone hook files. |
 | Experimental hooks | Windsurf Cascade, Trae | Check your client’s hook schema before enabling. Uses trajectory_id or session_id. These clients have changed formats across versions. |
 | Plugin | OpenCode | Global .config/opencode/plugins/agentfocus.js. Requires the V1 object entrypoint or V2 server plugin API. |
-| Plugin | DeepSeek Harness | Save and use the generated **dsh web --patch** command. No silent changes to the base Cordis profile. The desktop client must load the overlay separately. |
+| Plugin | DeepSeek Harness | Save and use the generated **dsh web --patch** command. No silent changes to the base Cordis profile. Web only. Desktop approval is unsupported. |
 | Plugin | Pi | Global extension for versions with agent_settled. An intermediate retry does not end a task. |
 | ACP stdio | Kimi Code, Goose, Qwen Code, Kiro CLI, JetBrains Junie, OpenHands, Cline, Qoder CLI | Copy the launch configuration from Agent Hub into an ACP client. Requires the provider’s ACP-capable CLI. |
 | Alternative ACP stdio | OpenCode, Gemini CLI, Copilot CLI, Antigravity | Disable hooks or plugins for that agent before switching to ACP to avoid duplicate counts. |
@@ -38,7 +38,7 @@ Launch AgentFocus as the child process of an ACP client. It starts the actual se
 }
 ~~~
 
-Each session/prompt request is counted until its matching result or error. Cancellation waits for the provider reply or process exit. Permission requests are observed and forwarded without approval decisions. Local events use random identifiers. The bridge never sends prompts, tool inputs or answers to the tray. Lines over 8 MiB pass through without inspection. Tracking is bounded to 2,048 simultaneous prompts and a best-effort 4,096-event queue. Start the tray before the client. Stale tasks expire if the bridge is killed.
+Each session/prompt request is counted until its matching result or error. Cancellation waits for the provider reply or process exit. By default the bridge forwards permission requests to the client and reports only status with random task IDs. Opting in to ACP review sends eligible tool inputs, session and request IDs to the local tray for a decision. Lines over 8 MiB pass through without inspection. Tracking is bounded to 2,048 simultaneous prompts and a best-effort 4,096-event queue. Start the tray before the client. Stale tasks expire if the bridge is killed.
 
 ## Custom tools
 
@@ -51,18 +51,37 @@ Each session/prompt request is counted until its matching result or error. Cance
 Use a different job ID for concurrent tasks. The optional Node SDK calls stop on success or failure. No npm install is needed.
 
 ~~~js
-const {createAgentFocus} = require('./agentfocus.cjs')
+const {createAgentFocus} = require('./integrations/agentfocus.cjs')
 const focus = createAgentFocus({agent: 'generic'})
 async function run(task) {
   return focus.track(task)
 }
 ~~~
 
-## Command review
+## Approval settings
 
-The native dialog defaults to Skip. Codex can forward command requests. [Claude Code PermissionRequest](https://code.claude.com/docs/en/hooks#permissionrequest) is limited to Bash. Allow applies to this request only. [Gemini CLI BeforeTool](https://geminicli.com/docs/hooks/reference/#beforetool) can block a run_shell_command call. Continue and Skip both preserve the ordinary Gemini permission flow. ACP only reports pending decisions.
+Select an agent in Settings → Agent Hub and save your preferences.
 
-Claude and Gemini lifecycle events carry session metadata. Review hooks additionally send the command to the authenticated local tray, where it may appear on screen. Codex forwards its original hook payload. Pause tracking or set popupEnabled to false to leave decisions to your client. If the tray is unavailable or the review times out, the adapters issue no approval. After a port change, restart the tray. Refresh older adapters in Agent Hub or rerun the manual setup scripts.
+- Codex and Claude Code can defer all decisions to the client. Gemini shell checks now require explicit opt-in. Quiet mode suppresses review dialogs.
+- For ACP, enable one-time decisions on the **provider profile** and restart the bridge. This is independent of native hooks. A client profile such as Zed uses the provider's setting.
+- Only active sessions with complete, bounded tool input and one unambiguous pair of allow-once and reject-once options qualify. Tool inputs may contain sensitive values and are shown on screen. Persistent options remain in the client. Skip, timeout and unavailability forward the original request. Session cancellation returns the ACP cancelled outcome.
+- Test the Windows dialog locally with `python -B scripts/bridge_test.py ./AgentFocus.exe --dialogs`. It uses an isolated profile and a synthetic OpenCode peer. Protocol tests cover the catalog, not individual provider releases.
+
+### Hook, web plugin and SDK adapters
+
+**Upgrade** · Quit the old tray. From the new build, use Repair on each existing managed connection, save and restart the client. Older Claude Bash matchers are replaced only for this executable. For Gemini CLI, saving the managed connection removes the shell hook when its switch is off.
+
+- Claude Code uses [PermissionRequest](https://code.claude.com/docs/en/hooks#permissionrequest) for Bash, Edit, Write, MultiEdit, NotebookEdit and named MCP tools (`mcp__server__tool`). Only requests emitted by the client are eligible. Interactive questions, unsupported forms and oversized inputs stay in Claude. No permission rules are saved.
+- DeepSeek Harness Web requires the generated `dsh web --patch` overlay. The plugin matches a live session's tool call by ID and tool name before answering [approval/request](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/approval.md). A skipped or unmatched request continues to the next handler. A withdrawn request is cancelled. This is experimental. Host scope and handler order can keep requests in the web UI. Desktop is outside this integration.
+- For a Node integration use `createAgentFocus({executable}).review({tool, detail, signal})` from `integrations/agentfocus.cjs` with the default generic profile. Await the result. Grant only on `allow`, reject on `deny`, and use native checks on `skip`. An aborted signal withdraws the request. Never treat a missing decision as consent.
+
+The local dialog can display file contents and tool arguments. Enable it only where screen privacy is appropriate. The 90-second deadline includes queue time. Review adapters send input through stdin and an authenticated loopback endpoint. They do not add it to the task dashboard.
+
+### Manual setup for portable builds
+
+Skip these commands if Agent Hub manages your connection. From the extracted folder, use `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1` for Codex or `node scripts/agents.cjs claude` / `node scripts/agents.cjs gemini` for standard JSON settings with Node.js 18+. Append `--remove` to either Node command before moving the folder.
+
+The dialog defaults to Skip. [Gemini BeforeTool](https://geminicli.com/docs/hooks/reference/#beforetool) can block a shell call. Continue and Skip preserve Gemini's own checks. Pause tracking or turn off `popupEnabled` to leave decisions in your client. Restart the tray after a port change.
 
 ## Validation and removal
 

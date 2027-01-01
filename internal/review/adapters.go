@@ -1,0 +1,118 @@
+package review
+
+import (
+	"bytes"
+	"encoding/json"
+	"regexp"
+	"strings"
+)
+
+const ClaudeMatcher = "^(Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.+__.+)$"
+
+var mcp = regexp.MustCompile("^mcp__[A-Za-z0-9_.-]+__[A-Za-z0-9_.-]+$")
+
+// Object displays every input field, without clipping or converting large numbers.
+func Object(raw json.RawMessage) (string, bool) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || len(raw) > 8192 || raw[0] != '{' {
+		return "", false
+	}
+	// Inspect decoded strings as well as the visible JSON, including nested MCP inputs.
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	for dec.InputOffset() < int64(len(raw)) {
+		tok, err := dec.Token()
+		if err != nil {
+			return "", false
+		}
+		if v, ok := tok.(string); ok && !Clean("x"+v, 8193) {
+			return "", false
+		}
+	}
+	var out bytes.Buffer
+	if json.Indent(&out, raw, "", "  ") != nil {
+		return "", false
+	}
+	s := out.String()
+	return s, Clean(s, 8192) && strings.Count(s, "\n") <= 40
+}
+
+func claudeInput(tool string, raw json.RawMessage) (string, bool) {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return "", false
+	}
+	has := func(k string, empty bool) bool {
+		var v string
+		return len(obj[k]) > 0 && obj[k][0] == '"' && json.Unmarshal(obj[k], &v) == nil && (empty && v == "" || Clean(v, 8192))
+	}
+	switch tool {
+	case "Edit":
+		if !has("file_path", false) || !has("old_string", true) || !has("new_string", true) {
+			return "", false
+		}
+	case "Write":
+		if !has("file_path", false) || !has("content", true) {
+			return "", false
+		}
+	case "MultiEdit":
+		var edits []json.RawMessage
+		if !has("file_path", false) || json.Unmarshal(obj["edits"], &edits) != nil || len(edits) == 0 {
+			return "", false
+		}
+		for _, entry := range edits {
+			obj = nil
+			if json.Unmarshal(entry, &obj) != nil || !has("old_string", true) || !has("new_string", true) {
+				return "", false
+			}
+		}
+	case "NotebookEdit":
+		if !has("notebook_path", false) || (!has("new_source", true) && string(obj["edit_mode"]) != "\"delete\"") {
+			return "", false
+		}
+	default:
+		if !mcp.MatchString(tool) {
+			return "", false
+		}
+	}
+	return Object(raw)
+}
+
+type Packet struct {
+	Agent   string          `json:"agent"`
+	Session string          `json:"session_id"`
+	Event   string          `json:"hook_event_name"`
+	Tool    string          `json:"tool_name"`
+	Input   json.RawMessage `json:"tool_input"`
+}
+
+func (p Packet) Normalize() (Request, bool) {
+	if p.Agent == "" {
+		p.Agent = "codex"
+	}
+	q := Request{Agent: p.Agent, Session: p.Session, Tool: p.Tool, Transport: "hook"}
+	h, ok := Hooks[p.Agent]
+	if !ok || p.Event != h.Event {
+		return q, false
+	}
+	q.Mode = h.Mode
+	if p.Agent == "claude" && p.Tool != "Bash" {
+		q.Detail, ok = claudeInput(p.Tool, p.Input)
+		if !ok {
+			return q, false
+		}
+	} else {
+		var v struct {
+			Command string `json:"command"`
+			Unsafe  bool   `json:"dangerouslyDisableSandbox"`
+		}
+		if json.Unmarshal(p.Input, &v) != nil || v.Unsafe {
+			return q, false
+		}
+		q.Detail = strings.ReplaceAll(v.Command, "\r\n", "\n")
+		if p.Agent == "codex" {
+			q.Tool = "Shell"
+		}
+	}
+	return q, q.Valid()
+}

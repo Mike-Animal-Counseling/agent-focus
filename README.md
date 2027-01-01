@@ -10,18 +10,11 @@
 
 [![Draw a foil card, race through Aurora Rally, explore Agent Hub and ACP and meet PIP. Click for the 24-second English trailer with sound.](docs/deck.webp)](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.7.0/AgentFocus.mp4)
 
-[**Windows installer · 0.7 preview**](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.7.0/AgentFocus-Setup.exe) · [Portable ZIP](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.7.0/AgentFocus-Windows.zip) · [Standalone HTML](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.7.0/AgentFocus.html) · [English trailer ↗](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.7.0/AgentFocus.mp4) · [中文指南](docs/QUICKSTART.zh-CN.md)
+[**Windows installer · 0.7.1 preview**](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.7.1/AgentFocus-Setup.exe) · [Portable ZIP](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.7.1/AgentFocus-Windows.zip) · [Standalone HTML](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.7.1/AgentFocus.html) · [v0.7.0 trailer ↗](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.7.0/AgentFocus.mp4) · [中文指南](docs/QUICKSTART.zh-CN.md)
 
-**Unsigned preview** for Windows x64 with WebView2. Automatic updates are disabled. Check [SHA256SUMS](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.7.0/SHA256SUMS) before running. [Stable v0.5.0](https://github.com/Mike-Animal-Counseling/agent-focus/releases/tag/v0.5.0) remains available.
+**Unsigned preview** for Windows x64 with WebView2. Automatic updates are disabled. Check [SHA256SUMS](https://github.com/Mike-Animal-Counseling/agent-focus/releases/download/v0.7.1/SHA256SUMS) before running. [Stable v0.5.0](https://github.com/Mike-Animal-Counseling/agent-focus/releases/tag/v0.5.0) remains available.
 
-## What's new in v0.7.0
-
-- **Agent Hub.** Open Settings → Agent Hub to connect a tool, check live activity or simulate a ten-second task. The [connection guide](docs/agent-hub.md) covers 26 profiles including clients and generic runners.
-- **ACP over stdio.** Launch a compatible agent through the bridge. Track concurrent sessions and pending permissions. The original client handles decisions. Choose one connection per agent to avoid counting work twice.
-- **Command review.** Review Codex and Claude Code Bash requests while you play. Gemini CLI shell calls can be blocked, with final permission checks left to Gemini. The Codex adapter now reads the configured port.
-- **[Desktop setup](docs/desktop-preview.md).** Choose a language, configure focus return and manage local settings from the tray.
-
-The trailer uses simulated activity in the real Hub UI. Tests use local fixtures and an ACP peer. Individual provider accounts and versions have not all been tested.
+**New in v0.7.1** · Review Claude Code file edits and MCP calls while you play. Try one-time decisions over ACP or DeepSeek Harness Web. [See agent support](#agents-and-approvals).
 
 ## Inside the deck
 
@@ -32,7 +25,7 @@ The trailer uses simulated activity in the real Hub UI. Tests use local fixtures
 
 ## Install
 
-1. Quit the previous tray. Run **AgentFocus-Setup.exe** or extract the entire portable ZIP to a permanent folder. Choose your agents in **Settings → Agent Hub**, save and restart the clients to review hook trust.
+1. Quit the previous tray. Run **AgentFocus-Setup.exe** or extract the entire portable ZIP to a permanent folder. Choose your agents in **Settings → Agent Hub**, use **Repair** for existing connections, save and restart the clients.
 2. Start **AgentFocus.exe**. Right-click its tray icon and choose **Draw a card** (抽一张休息卡) to try the deck. Chrome opens a dedicated window. If Chrome is unavailable, AgentFocus uses your default browser with limited window control.
 3. Choose **Language** in the tray or use the globe menu on the deck. Switch between **简体中文 · 繁體中文 · English · 日本語** without losing your timer or score. The tray, countdown, deck and command prompts share the same preference, saved in `%APPDATA%\AgentFocus\language.txt`. The initial language is Simplified Chinese.
 
@@ -56,24 +49,29 @@ The task dashboard shows per-agent counts and estimated time left. The tray keep
 
 When the last task ends the game pauses in the reused window. A new work period resumes it. After a reload the 3D games restore scene state, while older games restart the board with the remaining clock and supported arcade score. Writing drafts stay in memory. The manual resume button lets you play outside a task.
 
-## Agent Hub · 0.7.0 preview
+## Agents and approvals
 
-Open **Settings → Agent Hub** in the tray. Search 25 named tools plus a custom entry. The hub manages 12 hook or plugin integrations, provides 12 overlapping ACP launch presets and includes per-agent delays, break lengths and focus preferences. Zed uses a client configuration, Roo Code uses a separate VSIX, and Aider, Amp and Continue CLI use process tracking. Windsurf and Trae are experimental. [See support levels and test coverage](docs/agent-hub.md).
+Choose **one connection per agent** in Settings → Agent Hub. **Review** lets you allow once, deny once or skip to the client. **Tracking only** leaves all decisions in the client.
 
-## Manual connections for the portable preview
-
-Skip this section if you used Agent Hub. Run the matching command in PowerShell from the extracted folder. Restart the client, then review and trust the AgentFocus hooks. Claude Code and Gemini CLI registration needs Node.js 18+ and standard JSON settings. Append `--remove` to either Node command before moving your installation.
-
-| Agent | Setup | Permissions |
+| Agent | Connection | Approval in AgentFocus |
 |---|---|---|
-| Codex | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1` | Allow, deny or skip supported command requests in the AgentFocus dialog |
-| Claude Code | `node scripts/agents.cjs claude` | Allow once, deny or skip Bash permission requests |
-| Gemini CLI | `node scripts/agents.cjs gemini` | Block a shell call or continue to normal Gemini checks |
-| Other runners | Call `AgentFocus.exe -hook start job-1` before work and `AgentFocus.exe -hook stop job-1` on completion, failure or cancellation | Handled by the runner |
+| Codex | Hook | Review commands |
+| Claude Code | Hook | Review Bash, file edits and MCP calls |
+| DeepSeek Harness Web | Plugin via `dsh web --patch` | Review matched calls · experimental |
+| Gemini CLI | Hook | Block shell calls only · opt-in |
+| Cursor, GitHub Copilot CLI, Antigravity, Droid | Hook | Tracking only |
+| Windsurf, Trae | Experimental hook | Tracking only |
+| OpenCode, Pi | Plugin | Tracking only |
+| Kimi Code, Goose, Qwen Code, Kiro CLI, JetBrains Junie, OpenHands, Cline, Qoder CLI | ACP via stdio | Review · opt-in, experimental |
+| OpenCode, Gemini CLI, GitHub Copilot CLI, Antigravity | Alternative ACP connection | Review · opt-in, experimental |
+| Zed | ACP client | Follows the connected agent |
+| Roo Code | VS Code extension (VSIX) | Tracking only |
+| Aider, Amp, Continue CLI | One-shot process wrapper | Tracking only |
+| Custom Agent | Node SDK or CLI events | Review via SDK `review()` only |
 
-Refresh old hooks with Repair or rerun the matching registration script. The new adapters use the local hook port. See [command review and privacy](docs/agent-hub.md#command-review).
+ACP requires matching one-time options and complete tool input. Unmatched requests stay with the client. Coverage is tested with local fixtures, not every vendor account or version.
 
-Use a unique ID for each concurrent job. Local terminal, IDE and desktop clients must load and trust the corresponding Windows hooks. Remote and WSL sessions require a bridge. The 0.7.0 preview supports ACP stdio through a local bridge configured in the client.
+[Setup and privacy](docs/agent-hub.md) · [中文接入指南](docs/agent-hub.zh-CN.md)
 
 ## What happens during a task
 

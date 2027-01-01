@@ -12,7 +12,7 @@ function fixture(agent,exec){
   .replace(/^import .*$/gm,'').replace('__EXE__','"AgentFocus.exe"').replace('__AGENT__',agent)
   .replace('export default','module.exports.default =').replace('export function apply','module.exports.apply = function apply').replaceAll('export const','const')
  const module={exports:{}}
- vm.runInNewContext(source,{module,randomUUID,setInterval,clearInterval,AbortController,execFile:(exe,args,opt,cb)=>{calls.push(Array.from(args));if(args[2]==="review"&&exec)return exec(args,opt,cb);cb()}})
+ vm.runInNewContext(source,{module,Buffer,randomUUID,setInterval,clearInterval,AbortController,execFile:(exe,args,opt,cb)=>{calls.push(Array.from(args));if(args[2]==="review"&&exec)return exec(args,opt,cb);cb()}})
  return {plugin:module.exports, calls, listeners, ctx:{on:(k,f)=>listeners[k]=f,effect:f=>{listeners.close=f()}}}
 }
 function verify(calls,id){
@@ -98,6 +98,10 @@ test('DeepSeek Web correlates tool calls, delegates on skip and cancels pending 
    assert.equal(packets[0].transport,'plugin')
    assert.equal(packets[0].detail,'{"file":"a.txt"}')
    assert.ok(!JSON.stringify(packets).includes('private'))
+   assert.equal(await ask({...req,reason:'汉'.repeat(2730)},next),'native')
+   event(other,{type:'tool/call',data:{callId:'long',name:'write',arguments:JSON.stringify({s:'文'.repeat(2731)})}})
+   assert.equal(await ask({...req,agent:{session:other},callId:'long'},next),'native')
+   assert.equal(packets.length,3)
    choice='wait'
    const ctrl=new AbortController()
    const pending=ask({...req,signal:ctrl.signal},next)

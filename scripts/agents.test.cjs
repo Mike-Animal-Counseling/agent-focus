@@ -23,7 +23,7 @@ for (const [agent,event] of [['claude','Stop'],['gemini','AfterAgent']]) {
     }
     const rules=JSON.parse(fs.readFileSync(file)).hooks[claude?'PermissionRequest':'BeforeTool']
     assert.equal(rules.length,1)
-    assert.equal(rules[0].matcher,claude?'^(Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.+__.+)$':'^run_shell_command$')
+    assert.equal(rules[0].matcher,claude?'^(Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__[A-Za-z0-9_.-]+__[A-Za-z0-9_.-]+)$':'^run_shell_command$')
     assert.equal(rules[0].hooks[0].timeout,claude?120:120000)
     assert.ok(rules[0].hooks[0].command.endsWith(' -hook '+agent+' review'))
     run(true)

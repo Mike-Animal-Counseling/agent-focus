@@ -109,7 +109,7 @@ export function apply(ctx) {
     if (event.type === 'tool/result' || event.type === 'tool/call' && calls.has(key)) {
       calls.get(key)?.abort?.abort()
       if (calls.has(key)) calls.set(key, null)
-    } else if (event.type === 'tool/call' && calls.size < 128 && typeof data.arguments === 'string' && data.arguments.length <= 8192) {
+    } else if (event.type === 'tool/call' && calls.size < 128 && typeof data.arguments === 'string' && Buffer.byteLength(data.arguments, "utf8") <= 8192) {
       calls.set(key, {name:data.name, args:data.arguments})
     }
   })
@@ -125,6 +125,7 @@ export function apply(ctx) {
       // Keep exact numbers and escapes from the original request.
       detail=(req.reason ? req.reason+'\n\n' : '')+call.args
     } catch { return next() }
+    if (typeof call.name!=='string' || Buffer.byteLength(call.name)>128 || Buffer.byteLength(detail)>8192) return next()
     const controller=call.abort=new AbortController()
     const cancel=()=>controller.abort()
     signal?.addEventListener('abort',cancel,{once:true})

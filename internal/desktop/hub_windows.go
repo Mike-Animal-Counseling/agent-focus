@@ -211,6 +211,16 @@ func liveState() any {
 }
 
 // Match only the exact previously generated adapter when upgrading.
+func previousDeepSeek(raw []byte, exe string) bool {
+	if bytes.Equal(raw, legacyDeepSeek(exe)) {
+		return true
+	}
+	// The earlier development build has a path-dependent header and a fixed web adapter.
+	base, _, _ := strings.Cut(strings.ReplaceAll(adapter, "\r\n", "\n"), "// @")
+	path, _ := json.Marshal(exe)
+	prefix := []byte(strings.NewReplacer("__EXE__", string(path), "__AGENT__", "deepseek").Replace(base))
+	return bytes.HasPrefix(raw, prefix) && fmt.Sprintf("%x", sha256.Sum256(raw[len(prefix):])) == "e9a9ffaf026e8af971a6777eaa88a3c4cce4183bc41378802a36f820a47aef68"
+}
 func legacyDeepSeek(exe string) []byte {
 	base, _, _ := strings.Cut(strings.ReplaceAll(adapter, "\r\n", "\n"), "// @")
 	path, _ := json.Marshal(exe)

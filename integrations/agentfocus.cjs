@@ -36,7 +36,7 @@ function createAgentFocus(options = {}) {
     finally { await job.stop() }
   }
   async function review({tool,detail,signal}={}) {
-    if (agent!=='generic'||signal?.aborted||typeof tool!=='string'||typeof detail!=='string'||detail.length>8192||tool.length>128) return 'skip'
+    if (agent!=='generic'||signal?.aborted||typeof tool!=='string'||typeof detail!=='string'||Buffer.byteLength(detail)>8192||Buffer.byteLength(tool)>128) return 'skip'
     return new Promise(resolve=>{
       const child=execFile(exe,['-hook',agent,'review'],{windowsHide:true,timeout:100000,maxBuffer:4096,signal},(err,out)=>{
         if(err||signal?.aborted) return resolve('skip')

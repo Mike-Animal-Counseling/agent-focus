@@ -17,13 +17,13 @@ function update(settings, agent, executable, remove, veto) {
   if (/["$%!`\r\n]/.test(file)) throw Error('Move AgentFocus to a path without shell substitutions')
   const command = '"'+file+'" -hook '+agent
   for (const event of integrations[agent].slice(1)) {
-    const matcher = {PermissionRequest:'^(Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.+__.+)$',BeforeTool:'^run_shell_command$'}[event]
+    const matcher = {PermissionRequest:'^(Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__[A-Za-z0-9_.-]+__[A-Za-z0-9_.-]+)$',BeforeTool:'^run_shell_command$'}[event]
     const cmd = command + (matcher ? ' review' : '')
     const groups = hooks[event] ?? []
     assert(Array.isArray(groups))
     const rest = groups.filter(group => {
       const entry = group.hooks?.[0]
-      return !(group.hooks?.length === 1 && entry.type === 'command' && entry.command === cmd && (group.matcher===matcher || event==='PermissionRequest' && group.matcher==='^Bash$'))
+      return !(group.hooks?.length === 1 && entry.type === 'command' && entry.command === cmd && (group.matcher===matcher || event==='PermissionRequest' && ['^Bash$','^(Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.+__.+)$'].includes(group.matcher)))
     })
     if (!remove && (event!=='BeforeTool' || veto)) rest.push({...(matcher ? {matcher} : {}),hooks:[{type:'command',command:cmd,timeout:(agent==='gemini'?5000:5)*(matcher?24:1)}]})
     if (rest.length) hooks[event]=rest

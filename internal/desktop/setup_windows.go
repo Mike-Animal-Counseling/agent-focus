@@ -153,7 +153,7 @@ func codexBlock(raw []byte, exe string, on bool) ([]byte, error) {
 		return []byte(s), nil
 	}
 	adapter := filepath.Join(filepath.Dir(exe), "hook_probe.ps1")
-	if strings.ContainsAny(adapter, "'\r\n%$!") {
+	if strings.ContainsAny(adapter, "\"'\r\n%$!") {
 		return nil, errors.New("unsupported characters")
 	}
 	cmd := "powershell -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File \"" + adapter + "\""
@@ -163,7 +163,7 @@ func codexBlock(raw []byte, exe string, on bool) ([]byte, error) {
 		timeout := 30
 		if ev == "PermissionRequest" {
 			timeout = 120
-			if strings.ContainsAny(exe, "'\r\n%$!") {
+			if strings.ContainsAny(exe, "\"'\r\n%$!") {
 				return nil, errors.New("unsupported characters")
 			}
 			eventCmd = fmt.Sprintf("\"%s\" -hook codex review", exe)
@@ -216,7 +216,7 @@ func updateJSON(raw []byte, exe, a string, on bool, veto bool) ([]byte, error) {
 		for _, item := range groups {
 			group, _ := item.(map[string]any)
 			list, _ := group["hooks"].([]any)
-			if len(list) == 1 && (group["matcher"] == matcher || ev == "PermissionRequest" && group["matcher"] == "^Bash$") {
+			if len(list) == 1 && (group["matcher"] == matcher || ev == "PermissionRequest" && (group["matcher"] == "^Bash$" || group["matcher"] == "^(Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.+__.+)$")) {
 				entry, _ := list[0].(map[string]any)
 				if entry["command"] == command && entry["type"] == "command" {
 					continue
@@ -247,7 +247,7 @@ func updateJSON(raw []byte, exe, a string, on bool, veto bool) ([]byte, error) {
 }
 func connected(raw []byte, a, exe string) bool {
 	if plugin(a) {
-		return bytes.Equal(raw, pluginData(a, exe)) || a == "deepseek" && bytes.Equal(raw, legacyDeepSeek(exe))
+		return bytes.Equal(raw, pluginData(a, exe)) || a == "deepseek" && previousDeepSeek(raw, exe)
 	}
 	if extra(a) {
 		if len(raw) == 0 {
@@ -278,7 +278,17 @@ func connected(raw []byte, a, exe string) bool {
 		return false
 	}
 	if a == "codex" {
-		return bytes.Contains(raw, []byte(first)) && bytes.Contains(raw, []byte(filepath.Join(filepath.Dir(exe), "hook_probe.ps1")))
+		_, tail, ok := strings.Cut(string(raw), first)
+		block, _, end := strings.Cut(tail, last)
+		if !ok || !end {
+			return false
+		}
+		script := filepath.Join(filepath.Dir(exe), "hook_probe.ps1")
+		reviewLine := fmt.Sprintf("\"%s\" -hook codex review", exe)
+		if strings.Contains(block, " -hook codex review") {
+			return strings.Contains(block, reviewLine)
+		}
+		return strings.Contains(block, script)
 	}
 	return bytes.Contains(raw, []byte(filepath.ToSlash(exe))) && bytes.Contains(raw, []byte(" -hook "+a))
 }
@@ -359,12 +369,12 @@ func save(home, exe, source string, p Preferences, prior map[string]bool) error 
 	}
 	for _, a := range managed {
 		on := p.Connect[a]
-		if a == "codex" && on && (source != "" || !prior[a] || p.Repair[a]) {
+		if a == "codex" && on {
 			if e := stage(filepath.Join(filepath.Dir(exe), "hook_probe.ps1"), func([]byte) ([]byte, error) { return scripts.Codex, nil }); e != nil {
 				return e
 			}
 		}
-		if on == prior[a] && !(on && (p.Repair[a] || a == "gemini" || source != "" && (a == "deepseek" || a == "codex" || a == "claude"))) {
+		if on == prior[a] && !(on && (p.Repair[a] || a == "gemini" || a == "deepseek" || a == "codex" || a == "claude")) {
 			continue
 		}
 		if a == "deepseek" {
@@ -383,7 +393,7 @@ func save(home, exe, source string, p Preferences, prior map[string]bool) error 
 				return codexBlock(raw, exe, on)
 			}
 			if plugin(a) {
-				if a == "deepseek" && bytes.Equal(raw, legacyDeepSeek(exe)) {
+				if a == "deepseek" && previousDeepSeek(raw, exe) {
 					raw = nil
 				}
 				return ownFile(raw, pluginData(a, exe), on)

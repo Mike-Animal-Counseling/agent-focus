@@ -69,13 +69,13 @@ Select an agent in Settings → Agent Hub and save your preferences.
 
 ### Hook, web plugin and SDK adapters
 
-**Upgrade** · Quit the old tray. From the new build, use Repair on each existing managed connection, save and restart the client. Older Claude Bash matchers are replaced only for this executable. For Gemini CLI, saving the managed connection removes the shell hook when its switch is off.
+**Upgrade** · Quit the old tray. Open Agent Hub in the new build, save once and restart the clients. This refreshes enabled Codex, Claude Code, Gemini CLI and DeepSeek adapters, including portable upgrades. Older Claude Bash matchers are replaced only for this executable. For Gemini CLI, saving the managed connection removes the shell hook when its switch is off.
 
 - Claude Code uses [PermissionRequest](https://code.claude.com/docs/en/hooks#permissionrequest) for Bash, Edit, Write, MultiEdit, NotebookEdit and named MCP tools (`mcp__server__tool`). Only requests emitted by the client are eligible. Interactive questions, unsupported forms and oversized inputs stay in Claude. No permission rules are saved.
 - DeepSeek Harness Web requires the generated `dsh web --patch` overlay. The plugin matches a live session's tool call by ID and tool name before answering [approval/request](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/approval.md). A skipped or unmatched request continues to the next handler. A withdrawn request is cancelled. This is experimental. Host scope and handler order can keep requests in the web UI. Desktop is outside this integration.
 - For a Node integration use `createAgentFocus({executable}).review({tool, detail, signal})` from `integrations/agentfocus.cjs` with the default generic profile. Await the result. Grant only on `allow`, reject on `deny`, and use native checks on `skip`. An aborted signal withdraws the request. Never treat a missing decision as consent.
 
-The local dialog can display file contents and tool arguments. Enable it only where screen privacy is appropriate. The 90-second deadline includes queue time. Review adapters send input through stdin and an authenticated loopback endpoint. They do not add it to the task dashboard.
+The local dialog can display file contents and tool arguments. Inputs exceeding the 8 KiB review budget stay in the original client without truncation. Enable it only where screen privacy is appropriate. The 90-second deadline includes queue time. Review adapters send input through stdin and an authenticated loopback endpoint. They do not add it to the task dashboard.
 
 ### Manual setup for portable builds
 

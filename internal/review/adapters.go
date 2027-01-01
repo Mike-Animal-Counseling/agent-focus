@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const ClaudeMatcher = "^(Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.+__.+)$"
+const ClaudeMatcher = "^(Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__[A-Za-z0-9_.-]+__[A-Za-z0-9_.-]+)$"
 
 var mcp = regexp.MustCompile("^mcp__[A-Za-z0-9_.-]+__[A-Za-z0-9_.-]+$")
 
@@ -34,7 +34,15 @@ func Object(raw json.RawMessage) (string, bool) {
 		return "", false
 	}
 	s := out.String()
-	return s, Clean(s, 8192) && strings.Count(s, "\n") <= 40
+	if len(s) > 8192 || strings.Count(s, "\n") > 40 {
+		// Keep every argument even if indentation alone exceeds the display budget.
+		out.Reset()
+		if json.Compact(&out, raw) != nil {
+			return "", false
+		}
+		s = out.String()
+	}
+	return s, Clean(s, 8192)
 }
 
 func claudeInput(tool string, raw json.RawMessage) (string, bool) {
@@ -75,7 +83,37 @@ func claudeInput(tool string, raw json.RawMessage) (string, bool) {
 			return "", false
 		}
 	}
-	return Object(raw)
+	pretty, ok := Object(raw)
+	if !ok {
+		return "", false
+	}
+	// Render only known file shapes this way. Extra fields must remain visible.
+	var fields []string
+	switch tool {
+	case "Edit":
+		fields = []string{"file_path", "old_string", "new_string"}
+	case "Write":
+		fields = []string{"file_path", "content"}
+	case "NotebookEdit":
+		fields = []string{"notebook_path", "new_source"}
+	}
+	if len(fields) == 0 || len(fields) != len(obj) {
+		return pretty, true
+	}
+	var view strings.Builder
+	for _, key := range fields {
+		var v string
+		if !has(key, true) || json.Unmarshal(obj[key], &v) != nil {
+			return pretty, true
+		}
+		view.WriteString(key + ":\n│ ")
+		view.WriteString(strings.ReplaceAll(strings.ReplaceAll(v, "\r\n", "\n"), "\n", "\n│ "))
+		view.WriteString("\n")
+	}
+	if view.Len() > 8192 || strings.Count(view.String(), "\n") > 40 {
+		return pretty, true
+	}
+	return view.String(), true
 }
 
 type Packet struct {

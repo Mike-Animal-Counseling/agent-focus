@@ -1,6 +1,10 @@
 package review
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func TestDecode(t *testing.T) {
 	for _, tc := range []struct{ raw, mode string }{
@@ -58,5 +62,21 @@ func TestStructured(t *testing.T) {
 		if q.Valid() != tc.ok {
 			t.Fatal(tc)
 		}
+	}
+}
+
+func TestFullReviewDisplay(t *testing.T) {
+	raw := []byte("{\"values\":[" + strings.Repeat("123,", 100) + "456]}")
+	s, ok := Object(raw)
+	if !ok || s != string(raw) {
+		t.Fatal("lost compact input")
+	}
+	var p Packet
+	if json.Unmarshal([]byte(`{"agent":"claude","session_id":"s","tool_name":"Edit","hook_event_name":"PermissionRequest","tool_input":{"file_path":"foo","old_string":"old","new_string":"line1\r\n\"line2\""}}`), &p) != nil {
+		t.Fatal("invalid fixture")
+	}
+	q, ok := p.Normalize()
+	if !ok || !strings.Contains(q.Detail, "line1\n│ \"line2\"") {
+		t.Fatal(q.Detail)
 	}
 }

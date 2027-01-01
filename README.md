@@ -25,7 +25,7 @@
 
 ## Install
 
-1. Quit the previous tray. Run **AgentFocus-Setup.exe** or extract the entire portable ZIP to a permanent folder. Choose your agents in **Settings → Agent Hub**, use **Repair** for existing connections, save and restart the clients.
+1. Quit the previous tray. Run **AgentFocus-Setup.exe** or extract the entire portable ZIP to a permanent folder. Choose your agents in **Settings → Agent Hub**, save and restart your clients. After a portable upgrade, save once to refresh managed connections.
 2. Start **AgentFocus.exe**. Right-click its tray icon and choose **Draw a card** (抽一张休息卡) to try the deck. Chrome opens a dedicated window. If Chrome is unavailable, AgentFocus uses your default browser with limited window control.
 3. Choose **Language** in the tray or use the globe menu on the deck. Switch between **简体中文 · 繁體中文 · English · 日本語** without losing your timer or score. The tray, countdown, deck and command prompts share the same preference, saved in `%APPDATA%\AgentFocus\language.txt`. The initial language is Simplified Chinese.
 

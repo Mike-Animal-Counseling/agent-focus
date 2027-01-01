@@ -8,6 +8,7 @@ import (
 	"io"
 	"strconv"
 	"sync"
+	"time"
 )
 
 // A packetWriter has one stream producer. Decisions may arrive concurrently,
@@ -89,12 +90,13 @@ type router struct {
 	ask      review.Ask
 	in, out  *packetWriter
 	sessions map[string]string
+	started  map[string]time.Time
 	pending  map[string]*permission
 	closed   bool
 }
 
 func newRouter(agent string, ask review.Ask, in, out io.Writer) *router {
-	r := &router{agent: agent, ask: ask, sessions: map[string]string{}, pending: map[string]*permission{}}
+	r := &router{agent: agent, ask: ask, sessions: map[string]string{}, started: map[string]time.Time{}, pending: map[string]*permission{}}
 	r.in = &packetWriter{dst: in, handle: r.fromClient}
 	r.out = &packetWriter{dst: out, handle: r.fromAgent}
 	return r
@@ -136,10 +138,29 @@ func (r *router) fromClient(line []byte) bool {
 		return false
 	}
 	r.mu.Lock()
-	if id, ok := rpcID(msg.ID); msg.Method == "session/prompt" && ok && len(msg.Params.SessionID) <= 2048 && len(r.sessions) < 2048 {
+	if id, ok := rpcID(msg.ID); msg.Method == "session/prompt" && ok && len(msg.Params.SessionID) <= 2048 {
+		if len(r.sessions) >= 2048 {
+			for key, start := range r.started {
+				if time.Since(start) < 24*time.Hour {
+					continue
+				}
+				live := false
+				for _, p := range r.pending {
+					if p.session == r.sessions[key] {
+						live = true
+						break
+					}
+				}
+				if !live {
+					delete(r.sessions, key)
+					delete(r.started, key)
+				}
+			}
+		}
 		if _, exists := r.sessions[id]; exists {
 			r.sessions[id] = ""
-		} else {
+		} else if len(r.sessions) < 2048 {
+			r.started[id] = time.Now()
 			r.sessions[id] = msg.Params.SessionID
 		}
 	}
@@ -150,6 +171,7 @@ func (r *router) fromClient(line []byte) bool {
 	for k, s := range r.sessions {
 		if s == msg.Params.SessionID {
 			delete(r.sessions, k)
+			delete(r.started, k)
 		}
 	}
 	for _, p := range r.pending {
@@ -175,6 +197,7 @@ func (r *router) fromAgent(line []byte) bool {
 			key, _ := rpcID(envelope.ID)
 			if session, ok := r.sessions[key]; ok {
 				delete(r.sessions, key)
+				delete(r.started, key)
 				for id, p := range r.pending {
 					if p.session == session {
 						p.cancel()
@@ -234,6 +257,13 @@ func (r *router) fromAgent(line []byte) bool {
 		return false
 	}
 	detail := tool.Title + "\n" + input
+	if len(detail) > 8192 {
+		var compact bytes.Buffer
+		if json.Compact(&compact, tool.RawInput) != nil {
+			return false
+		}
+		detail = tool.Title + "\n" + compact.String()
+	}
 	label := "ACP"
 	if tool.Kind != "" {
 		label += " · " + tool.Kind
@@ -244,8 +274,8 @@ func (r *router) fromAgent(line []byte) bool {
 	}
 	r.mu.Lock()
 	active := false
-	for _, session := range r.sessions {
-		if p.SessionID == session {
+	for key, session := range r.sessions {
+		if p.SessionID == session && time.Since(r.started[key]) <= 24*time.Hour {
 			active = true
 			break
 		}

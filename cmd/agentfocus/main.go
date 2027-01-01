@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -42,6 +43,7 @@ import (
 
 type reviewGate struct {
 	ui      *ui.Manager
+	board   *center
 	enabled func() bool
 }
 
@@ -50,8 +52,15 @@ func (g reviewGate) Review(ctx context.Context, q rev.Request) rev.Result {
 	if !q.Valid() || !g.enabled() {
 		return skip
 	}
-	rule := desktop.Read().Rules[q.Agent]
-	if rule.Quiet || q.Transport == "acp" && !rule.ReviewACP || q.Mode == "veto" && !rule.ReviewVeto || q.Transport != "acp" && q.Mode == "decide" && rule.NoReview {
+	allowed := func() bool {
+		p := desktop.Read()
+		rule := p.Rules[q.Agent]
+		if rule.Quiet || q.Transport == "acp" && !rule.ReviewACP || q.Mode == "veto" && !rule.ReviewVeto || q.Transport != "acp" && q.Mode == "decide" && rule.NoReview {
+			return false
+		}
+		return g.enabled() && !p.DoNotDisturb && (p.AllowFullscreen || g.board.browser.IsDeck() || !actuator.Busy())
+	}
+	if !allowed() {
 		return skip
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -64,21 +73,35 @@ func (g reviewGate) Review(ctx context.Context, q rev.Request) rev.Result {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if !g.enabled() {
+				if !allowed() {
 					cancel()
 					return
 				}
 			}
 		}
 	}()
-	result := g.ui.RequestApproval(ui.ApprovalRequest{Agent: agents.Name(q.Agent), Mode: q.Mode, Tool: q.Tool, Command: q.Detail, Context: ctx})
-	if ctx.Err() != nil || !g.enabled() {
+	name := agents.Name(q.Agent)
+	pos := g.board.note(name, q.Session, 1)
+	defer g.board.note(name, q.Session, -1)
+	deadline, _ := ctx.Deadline()
+	result := g.ui.RequestApproval(ui.ApprovalRequest{Expires: deadline.UnixMilli(), Position: pos, Workspace: q.Workspace, Transport: q.Transport, Agent: name, Mode: q.Mode, Tool: q.Tool, Command: q.Detail, Context: ctx})
+	if ctx.Err() != nil || !allowed() {
 		return skip
 	}
 	return q.Decide(string(result))
 }
 
 func main() {
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "-tasks":
+			taskChild()
+			return
+		case "-review-window":
+			reviewChild()
+			return
+		}
+	}
 	if len(os.Args) == 3 && os.Args[1] == "-demo" {
 		id := os.Args[2]
 		if id != "" && agents.Name(id) != "" {
@@ -110,6 +133,9 @@ func main() {
 		arg = os.Args[1]
 	}
 	switch arg {
+	case "-uninstall":
+		desktop.Uninstall(exe)
+		return
 	case "-deck":
 		desktop.Game()
 		return
@@ -166,7 +192,15 @@ func main() {
 	// UI manager: a dedicated goroutine (locked to one OS thread) that runs all
 	// Win32 UI — the approval dialog and the countdown toast — one at a time.
 	locale.Load(cfgPath)
+	ln, err := reserve(cfg.HookServerPort)
+	if err != nil {
+		desktop.Alert("Cannot bind local hook server")
+		return
+	}
+	defer ln.Close()
+	actual := ln.Addr().(*net.TCPAddr).Port
 	uiMgr := ui.NewManager()
+	uiMgr.Dialog = runReview
 	uiStop := make(chan struct{})
 	go func() {
 		runtime.LockOSThread()
@@ -180,12 +214,13 @@ func main() {
 	cfg.RelaxEnabled = prefs.Open
 	engine := core.New(cfg)
 	var limit atomic.Int32
-	src := watcher.NewDeckSource(cfg.HookServerPort, reviewGate{uiMgr, func() bool { _, _, active := engine.Status(); return active && cfg.PopupEnabled }}, deck.Live(func() core.Activity {
+	board := &center{engine: engine, windows: map[uint64]actuator.Target{}, waiting: map[[2]string]int{}, port: actual, preferred: cfg.HookServerPort}
+	src := watcher.NewReservedSource(ln, reviewGate{uiMgr, board, func() bool { _, _, active := engine.Status(); return active && popupEnabled() }}, deck.Live(func() core.Activity {
 		a := engine.Activity()
 		a.Limit = int(limit.Load())
 		return a
-	}))
-	cards := actuator.NewDeck(fmt.Sprintf("http://127.0.0.1:%d/deck/", cfg.HookServerPort))
+	}), board)
+	cards := actuator.NewDeck(fmt.Sprintf("http://127.0.0.1:%d/deck/", actual))
 	cards.Native = prefs.Native
 	browser := cards
 	if !cfg.DeckEnabled {
@@ -199,9 +234,10 @@ func main() {
 	ide := actuator.NewIDE()
 	ide.Title = cfg.IDETitle
 	browser.Origin = ide
+	board.browser = browser
 	dispatcher := actuator.NewDispatcher(
 		browser,
-		ui.NewCountdownActuator(uiMgr, ide, prefs.Delay),
+		ui.NewCountdownActuator(uiMgr, board, prefs.Delay),
 	)
 
 	// --- shared lifecycle -----------------------------------------------------
@@ -216,7 +252,8 @@ func main() {
 			log.Printf("[main] shutting down")
 			cancel()      // stop the event pump and signal goroutines
 			close(uiStop) // stop the UI goroutine
-			src.Stop()    // stop the hook HTTP server, close Events()
+			board.finish(cfgPath)
+			src.Stop() // stop the hook HTTP server, close Events()
 		})
 	}
 
@@ -251,8 +288,14 @@ func main() {
 		close(uiStop)
 		return
 	}
+	if err := board.begin(cfgPath); err != nil {
+		shutdown()
+		desktop.Alert("Cannot publish local hook port")
+		return
+	}
+	defer shutdown()
 	if installed && arg == "-verify-start" {
-		if e := os.WriteFile(exe+".ready", []byte("ready"), 0600); e != nil {
+		if e := desktop.WriteRuntime(exe+".ready", []byte("ready")); e != nil {
 			shutdown()
 			return
 		}
@@ -260,7 +303,7 @@ func main() {
 	if installed && prefs.AutoUpdate && arg == "" {
 		go func() { _, _ = updater.Check(ctx, exe, desktop.Version) }()
 	}
-	go pump(ctx, src, engine, dispatcher, &limit)
+	go pump(ctx, src, engine, dispatcher, &limit, board)
 
 	// --- system tray (blocks the main goroutine) ------------------------------
 
@@ -276,6 +319,7 @@ func main() {
 				}()
 			}
 		},
+		Tasks:      func() { board.launch(ctx, exe) },
 		OpenDeck:   func() { _ = cards.Do(event.Action{Kind: event.OpenRelax}) },
 		SetEnabled: engine.SetEnabled,
 		ConfigPath: cfgPath,
@@ -292,7 +336,7 @@ func main() {
 
 // pump moves events from the source through the engine into the dispatcher
 // until the context is cancelled or the events channel closes.
-func pump(ctx context.Context, src watcher.Source, engine core.Engine, act actuator.Actuator, limit *atomic.Int32) {
+func pump(ctx context.Context, src watcher.Source, engine core.Engine, act actuator.Actuator, limit *atomic.Int32, board *center) {
 	events := src.Events()
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
@@ -300,6 +344,7 @@ func pump(ctx context.Context, src watcher.Source, engine core.Engine, act actua
 	var pending event.Action
 	var openAt <-chan time.Time
 	var skipReturn bool
+	var source actuator.Target
 	reset := filepath.Join(filepath.Dir(desktop.Path()), "reset.request")
 	for {
 		select {
@@ -312,11 +357,14 @@ func pump(ctx context.Context, src watcher.Source, engine core.Engine, act actua
 				continue
 			default:
 			}
-			if prefs.Open {
+			if source.Current() && board.canOpen() {
 				_ = act.Do(pending)
 				skipReturn = false
 			}
 		case now := <-tick.C:
+			if path, err := config.Path(); err == nil {
+				locale.Load(path)
+			}
 			prefs = desktop.Read()
 			if cfg, _, err := config.LoadOrCreate(); err == nil {
 				engine.Configure(prefs.Open, cfg.PopupEnabled)
@@ -342,13 +390,23 @@ func pump(ctx context.Context, src watcher.Source, engine core.Engine, act actua
 					skipReturn = rule.Quiet
 				}
 			}
-			for _, a := range engine.Process(e) {
+			actions := engine.Process(e)
+			if e.Kind == event.SessionStarted || e.Kind == event.TaskCompleted || e.Kind == event.SessionEnded {
+				board.observe(e)
+			}
+			for _, a := range actions {
 				rule := prefs.Rule(e.Agent)
 				if a.Kind == event.OpenRelax {
 					openAt = nil
-					if !prefs.Open || rule.Quiet {
+					skipReturn = true
+					source = actuator.CurrentTarget()
+					if !board.canOpen() || rule.Quiet {
 						continue
 					}
+					if rule.Delay == 0 && !prefs.InstantDeck {
+						rule.Delay = 5
+					}
+					skipReturn = false
 					if rule.Delay > 0 {
 						pending = a
 						skipReturn = true
@@ -358,7 +416,7 @@ func pump(ctx context.Context, src watcher.Source, engine core.Engine, act actua
 				}
 				if a.Kind == event.RestoreIDE {
 					openAt = nil
-					if !prefs.Return || rule.Stay || skipReturn {
+					if !prefs.Return || rule.Stay || skipReturn || !browserActive(board) {
 						continue
 					}
 				}

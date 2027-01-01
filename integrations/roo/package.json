@@ -2,7 +2,7 @@
  "name":"agentfocus-roo",
  "displayName":"AgentFocus for Roo Code",
  "description":"Forward local Roo Code activity to AgentFocus on Windows.",
- "version":"0.7.1",
+ "version":"0.8.0",
  "publisher":"agentfocus",
  "license":"MIT",
  "engines":{"vscode":"^1.85.0"},

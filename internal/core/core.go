@@ -15,6 +15,7 @@ type Engine interface {
 	Process(e event.Event) []event.Action
 	Status() (int, string, bool)
 	Activity() Activity
+	Tasks() []Task
 	Expire(time.Time, time.Duration) int
 	Configure(bool, bool)
 	// SetEnabled toggles the engine. When disabled, Process returns no

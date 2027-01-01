@@ -20,7 +20,7 @@ with sync_playwright() as p:
   errors=[]
   page.on('pageerror',lambda e:errors.append(str(e)))
   page.evaluate("""window.desktopAction=async(_,k)=>k==='live'?{enabled:true,agents:{'Claude Code':{active:1},'OpenCode':{active:2,waiting:1}}}:k==='inspect'?{memory:12400000,cpu:.12,cache:3850000}:'ok'""")
-  obj=dict(Logos=logos,Catalog=profiles,Executable='AgentFocus.exe',Patch='cordis.yml',Pref=dict(Open=True,Native=True,Return=True,Delay=3,Timeout=120,LowPower=False,Language='zh-CN',Connect={a['id']:a['id'] in ['codex','claude','opencode'] for a in profiles if a['mode'] in ['hook','plugin']}),Detected=dict(codex=True,claude=True,gemini=True),Setup=setup,Version='0.7.1',Path=r'%LOCALAPPDATA%\Programs\AgentFocus')
+  obj=dict(Logos=logos,Catalog=profiles,Executable='AgentFocus.exe',Patch='cordis.yml',Pref=dict(Open=True,Native=True,Return=True,Delay=3,Timeout=120,LowPower=False,Language='zh-CN',Connect={a['id']:a['id'] in ['codex','claude','opencode'] for a in profiles if a['mode'] in ['hook','plugin']}),Detected=dict(codex=True,claude=True,gemini=True),Setup=setup,Version='0.8.0',Path=r'%LOCALAPPDATA%\Programs\AgentFocus')
   page.set_content(doc.replace('__MODEL__',json.dumps(obj)).replace('__ART__',art).replace('__TOKEN__','a'*64))
   assert not errors,errors
   for code in ['zh-CN','en','ja','zh-TW']:
@@ -32,7 +32,7 @@ with sync_playwright() as p:
      assert page.locator('.agent').count()==len(profiles)
      for agent in profiles:
       page.click('[data-focus="'+agent['id']+'-more"]')
-      expected=(0 if agent['mode']=='client' else 2)+int(bool(agent.get('acp')))+int(agent.get('review') in ('decide','veto'))
+      expected=(0 if agent['mode']=='client' else 3)+int(bool(agent.get('acp')))+int(agent.get('review') in ('decide','veto'))
       switches=page.locator('dialog input.switch')
       assert switches.count()==expected,(agent['id'],switches.count(),expected)
       if agent.get('review')=='decide':

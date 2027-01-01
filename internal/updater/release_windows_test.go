@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestUpdate(t *testing.T) {
@@ -46,5 +47,43 @@ func TestRollback(t *testing.T) {
 	data, e := os.ReadFile(exe)
 	if err != nil || e != nil || string(data) != "old" || len(args) != 2 || args[1] != "-rollback" {
 		t.Fatal("failed rollback", args, err, e)
+	}
+}
+
+func TestRejectBeforeReplacingImage(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "AgentFocus.exe")
+	if err := os.WriteFile(exe, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if swap(exe, []byte("bad"), func(path string) bool { return false }, func(string) *exec.Cmd { t.Fatal("unexpected launch"); return nil }) == nil {
+		t.Fatal("accepted")
+	}
+	files, _ := os.ReadDir(dir)
+	data, e := os.ReadFile(exe)
+	if e != nil || string(data) != "old" || len(files) != 1 {
+		t.Fatal("changed installation")
+	}
+}
+
+func TestRetryLockedDestination(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "previous"), filepath.Join(dir, "app")
+	for _, name := range []string{src, dst} {
+		if err := os.WriteFile(name, []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file, err := os.Open(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { time.Sleep(350 * time.Millisecond); file.Close() }()
+	if err := replaceRetry(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(dst)
+	if err != nil || string(data) != src {
+		t.Fatal("failed restore")
 	}
 }

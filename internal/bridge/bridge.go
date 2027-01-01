@@ -21,6 +21,8 @@ type Send func(agent, kind, job string) bool
 type Monitor struct {
 	mu          sync.Mutex
 	prefix      string
+	initID      string
+	started     map[string]time.Time
 	next        int
 	tasks       map[string]string
 	permissions map[string]string
@@ -31,7 +33,7 @@ type Monitor struct {
 func New(notify func(string, string)) *Monitor {
 	var b [16]byte
 	rand.Read(b[:])
-	return &Monitor{prefix: hex.EncodeToString(b[:]), tasks: map[string]string{}, permissions: map[string]string{}, notify: notify}
+	return &Monitor{started: map[string]time.Time{}, prefix: hex.EncodeToString(b[:]), tasks: map[string]string{}, permissions: map[string]string{}, notify: notify}
 }
 
 // Tasks use random local IDs. The original RPC IDs, prompts, responses and
@@ -56,10 +58,25 @@ func (m *Monitor) observe(client bool, line []byte) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if client && packet.Method == "initialize" {
+		m.initID = id
+		return
+	}
+	if !client && packet.Method == "" && m.initID != "" && id == m.initID {
+		m.initID = ""
+		var init struct {
+			Version int `json:"protocolVersion"`
+		}
+		if len(packet.Error) == 0 && json.Unmarshal(packet.Result, &init) == nil && init.Version > 0 {
+			m.notify("ready", m.prefix)
+		}
+		return
+	}
 	if client && packet.Method == "session/prompt" && packet.Params.Session != "" && m.tasks[id] == "" && len(m.tasks) < 2048 {
 		m.next++
 		job := fmt.Sprintf("%s-%d", m.prefix, m.next)
 		m.tasks[id] = job
+		m.started[id] = time.Now()
 		m.notify("start", job)
 		return
 	}
@@ -82,6 +99,7 @@ func (m *Monitor) observe(client bool, line []byte) {
 		}
 	} else if job := m.tasks[id]; job != "" {
 		delete(m.tasks, id)
+		delete(m.started, id)
 		if len(m.tasks) == 0 {
 			m.resolve()
 		}
@@ -100,13 +118,20 @@ func (m *Monitor) finish() {
 	m.resolve()
 	for id, job := range m.tasks {
 		delete(m.tasks, id)
+		delete(m.started, id)
 		m.notify("stop", job)
 	}
 }
 func (m *Monitor) beat() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, job := range m.tasks {
+	// Stop heartbeats for orphaned prompts. Let the tray expire them silently.
+	for id, job := range m.tasks {
+		if time.Since(m.started[id]) > 24*time.Hour {
+			delete(m.tasks, id)
+			delete(m.started, id)
+			continue
+		}
 		m.notify("heartbeat", job)
 	}
 }

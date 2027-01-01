@@ -304,7 +304,11 @@ function renderStatus(){
  const {agent,count,enabled,offline}=activity
  $('status').textContent=offline?t('offline'):!enabled?t('pause'):count?agent+' · '+(count>1?t('tasks',count):t('active')):t('idle')
  const left=Math.max(0,...Object.values(activity.agents||{}).map(v=>v.seconds))
- if(count&&left)$('status').textContent+=' · ≈ '+left+'s'
+ if(count){
+ const stats=Object.values(activity.agents||{}),elapsed=Math.max(0,...stats.map(v=>v.elapsed||0)),waiting=stats.reduce((n,v)=>n+(v.waiting||0),0)
+ $('status').textContent+=left?' · ≈ '+left+'s':' · ◷ '+elapsed+'s'
+ if(waiting)$('status').textContent+=' · 🔒 '+waiting
+ }
 }
 function render(){
  universeUI()

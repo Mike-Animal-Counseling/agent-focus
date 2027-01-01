@@ -29,6 +29,7 @@ type Rule struct {
 	ReviewVeto bool
 	Delay      int
 	Limit      int
+	Priority   bool
 	Stay       bool
 	Quiet      bool
 }
@@ -146,7 +147,9 @@ func knownPreview(exe, source string) bool {
 		return false
 	}
 	switch fmt.Sprintf("%x", sha256.Sum256(old)) {
-	case "53088c3ae4cf270bd327a06ab5364308722f3e0c1aee0a3afa2588b682fe8c09",
+	case "1a0f8127e2a0645b83bdc809ac0c0e021e251c8919889c2e435bfc94e0fbafe9",
+		"b8b227dbdf6e24ef5c20e679979dbcfaa0fcf0ffd1030969c19cb3056333c171",
+		"53088c3ae4cf270bd327a06ab5364308722f3e0c1aee0a3afa2588b682fe8c09",
 		"31e916e6182e90cef5b09d5ed718cb7304f9bb17dc28577f4f8604e32278dadd",
 		"da36d579f5f3bcaa7d7c7ac92a9709b05271bd24fadd7a2e1748b5d5843a8f46",
 		"242831990916cae719b97588ccaf95847aa142398b51284c2b323b7266979954",
@@ -159,10 +162,14 @@ func knownPreview(exe, source string) bool {
 	return e == nil && bytes.Equal(old, next)
 }
 func inspectAgents(home, exe string, model *Model) {
+	model.Health = map[string]Diagnostic{}
 	for _, a := range agents.All {
 		detected := false
 		if a.Bin != "" {
 			resolved, e := exec.LookPath(a.Bin)
+			if e == nil && filepath.IsAbs(resolved) && !strings.Contains(strings.ToLower(filepath.ToSlash(resolved)), "/copilot-shim/") {
+				model.Health[a.ID] = Diagnostic{Path: resolved, Version: fileVersion(resolved)}
+			}
 			detected = e == nil && !strings.Contains(strings.ToLower(filepath.ToSlash(resolved)), "/copilot-shim/")
 		}
 		if a.Dir != "" {
@@ -185,6 +192,12 @@ func inspectAgents(home, exe string, model *Model) {
 		file := target(home, a)
 		raw, _ := os.ReadFile(file)
 		model.Pref.Connect[a] = connected(raw, a, exe)
+		d := model.Health[a]
+		d.Config = file
+		if model.Pref.Connect[a] {
+			d.Check = hookCheck(raw, a, exe, model.Pref.Rules[a].ReviewVeto)
+		}
+		model.Health[a] = d
 	}
 }
 func liveState() any {
@@ -192,7 +205,7 @@ func liveState() any {
 	if err != nil {
 		return nil
 	}
-	req, err := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/deck/state", cfg.HookServerPort), nil)
+	req, err := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/deck/state", config.RuntimePort(cfg.HookServerPort)), nil)
 	if err != nil {
 		return nil
 	}
@@ -219,7 +232,11 @@ func previousDeepSeek(raw []byte, exe string) bool {
 	base, _, _ := strings.Cut(strings.ReplaceAll(adapter, "\r\n", "\n"), "// @")
 	path, _ := json.Marshal(exe)
 	prefix := []byte(strings.NewReplacer("__EXE__", string(path), "__AGENT__", "deepseek").Replace(base))
-	return bytes.HasPrefix(raw, prefix) && fmt.Sprintf("%x", sha256.Sum256(raw[len(prefix):])) == "e9a9ffaf026e8af971a6777eaa88a3c4cce4183bc41378802a36f820a47aef68"
+	if !bytes.HasPrefix(raw, prefix) {
+		return false
+	}
+	hash := fmt.Sprintf("%x", sha256.Sum256(raw[len(prefix):]))
+	return hash == "0440143c0a88c155fbf10f4615984db78eb4b834f70ec68e223c165bdbb51f7a" || hash == "e9a9ffaf026e8af971a6777eaa88a3c4cce4183bc41378802a36f820a47aef68"
 }
 func legacyDeepSeek(exe string) []byte {
 	base, _, _ := strings.Cut(strings.ReplaceAll(adapter, "\r\n", "\n"), "// @")

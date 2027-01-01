@@ -80,3 +80,16 @@ func TestFullReviewDisplay(t *testing.T) {
 		t.Fatal(q.Detail)
 	}
 }
+
+func TestFilePreviewOptionalFields(t *testing.T) {
+	for _, tc := range []struct{ tool, raw, shown string }{
+		{"Edit", `{"file_path":"a","old_string":"x","new_string":"y","replace_all":true}`, "replace_all:\n│ true"},
+		{"NotebookEdit", `{"notebook_path":"a","cell_id":"5","edit_mode":"delete","cell_type":"code"}`, "edit_mode:\n│ delete"},
+		{"Edit", `{"file_path":"a","old_string":"x","new_string":"y","future":"visible"}`, `"future"`},
+	} {
+		text, ok := claudeInput(tc.tool, json.RawMessage(tc.raw))
+		if !ok || !strings.Contains(text, tc.shown) {
+			t.Fatal(text)
+		}
+	}
+}

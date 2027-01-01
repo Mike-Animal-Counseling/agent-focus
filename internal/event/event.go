@@ -19,6 +19,7 @@ const (
 	// SessionEnded is emitted when the session/thread is closed.
 	SessionEnded
 	Heartbeat
+	AgentReady
 	PermissionPending
 	PermissionResolved
 )
@@ -26,6 +27,8 @@ const (
 // String returns a human-readable name for the event kind.
 func (k EventKind) String() string {
 	switch k {
+	case AgentReady:
+		return "AgentReady"
 	case PermissionPending:
 		return "PermissionPending"
 	case PermissionResolved:
@@ -47,12 +50,13 @@ func (k EventKind) String() string {
 
 // Event is a normalized event produced by a watcher.Source.
 type Event struct {
-	Kind      EventKind
-	Agent     string
-	ThreadID  string
-	TurnID    string
-	Timestamp time.Time
-	Failed    bool
+	Kind              EventKind
+	Agent             string
+	Project, Category string
+	ThreadID          string
+	TurnID            string
+	Timestamp         time.Time
+	Failed            bool
 	// Detail carries optional human-facing context about the event. For
 	// ApprovalRequested it holds the command Codex wants to run, so the
 	// approval popup can show it.

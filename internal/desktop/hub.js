@@ -27,6 +27,13 @@ function showAgent(a){
  close.setAttribute('aria-label',t('关闭|關閉|Close|閉じる'))
  const rule=p.Rules[a.id]??={Delay:0,Limit:0,Stay:false,Quiet:false}
  const say=s=>el(d,'p','',t(s))
+ const health=model.Health?.[a.id]
+ if(health){
+  if(health.Path)el(d,'code','place',health.Path+' · '+(health.Version||t('版本未知|版本未知|Version unknown|バージョン不明')))
+  if(health.Config)el(d,'code','place',health.Config)
+  if(health.Check)say(health.Check==='ok'?'配置匹配 · 仍需实测|設定相符 · 仍需實測|Configuration matches · verify with a task|設定一致 · 実行確認が必要':'配置有差异，请检查重复项或修复接入|設定有差異，請檢查重複項或修復|Configuration differs. Check for duplicates or repair.|設定の差異や重複を確認してください')
+ }
+ if(a.acp)say(live?.agents?.[a.name]?.ready?'ACP 本次启动已握手|ACP 本次啟動已握手|ACP handshake observed this session|ACP 接続確認済み':'尚未观察到 ACP 握手|尚未觀察到 ACP 握手|No ACP handshake observed yet|ACP 接続未確認')
  const exe=model.Executable
  const quote=s=>"'"+s.replaceAll("'","''")+"'"
  const cmd='& '+quote(exe)
@@ -83,6 +90,7 @@ function showAgent(a){
   field('Delay','等待多久后弹出|等待多久後彈出|Show deck after|表示まで',[0,3,10,30,60])
   field('Limit','推荐活动时长|推薦活動時長|Activity duration|プレイ時間',[0,30,60,180])
   field('Quiet','仅记录任务|僅記錄任務|Track silently|記録のみ')
+  field('Priority','优先回切|優先切換|Return on completion even with other tasks|完了時に優先して戻る')
   field('Stay','结束后不自动回切|結束後不自動切換|Keep current window|自動で戻らない')
   const test=el(d,'button','secondary',t('模拟任务 · 10 秒|模擬任務 · 10 秒|Simulate · 10 s|テスト · 10 秒'))
   test.onclick=async()=>{

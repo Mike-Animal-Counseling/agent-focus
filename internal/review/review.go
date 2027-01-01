@@ -11,6 +11,7 @@ import (
 )
 
 type Request struct {
+	Workspace string `json:"cwd,omitempty"`
 	Agent     string `json:"agent"`
 	Session   string `json:"session_id"`
 	ID        string `json:"request_id"`
@@ -39,6 +40,9 @@ func Clean(s string, limit int) bool {
 }
 
 func (q Request) Valid() bool {
+	if q.Workspace != "" && (!Clean(q.Workspace, 1024) || strings.ContainsAny(q.Workspace, "\r\n\t")) {
+		return false
+	}
 	if !Clean(q.Detail, 8192) || !Clean(q.Tool, 128) || strings.ContainsAny(q.Tool, "\n\t") || len(q.Session) > 2048 {
 		return false
 	}

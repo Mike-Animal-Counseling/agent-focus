@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -143,3 +145,18 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 
 // Std returns the underlying time.Duration.
 func (d Duration) Std() time.Duration { return time.Duration(d) }
+
+// RuntimePort is separate from the user's preferred port and written only after bind.
+func RuntimePort(preferred int) int {
+	path, e := Path()
+	if e != nil {
+		return preferred
+	}
+	data, e := os.ReadFile(filepath.Join(filepath.Dir(path), "auth", "active.port"))
+	if e == nil {
+		if port, e := strconv.Atoi(strings.TrimSpace(string(data))); e == nil && port > 0 && port < 65536 {
+			return port
+		}
+	}
+	return preferred
+}

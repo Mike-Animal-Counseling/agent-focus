@@ -157,7 +157,18 @@ function draw(){
   return
  }
  if(view===0){
-  el(content,'p','',t('决定什么时候休息，什么时候回到工作。|決定何時休息，何時回到工作。|Choose how a break starts and ends.|休憩の始め方と終わり方を選択。'))
+  const advanced=el(content,'button','',t('勿扰与回切策略  ›|勿擾與切換策略  ›|Focus & return preferences  ›|通知と復帰の設定  ›'))
+  advanced.type='button';advanced.style.cssText='background:none;color:#6244cf;padding:0;border:0;font-size:14px;cursor:pointer'
+  advanced.onclick=()=>{
+   const modal=el(content,'dialog'),h=el(modal,'h2','',advanced.textContent.slice(0,-3)),x=el(h,'button','','×')
+   modal.onclose=()=>modal.remove();x.onclick=()=>modal.close()
+   const options=el(modal,'div','group')
+  toggle(row(options,5,'勿扰模式|勿擾模式|Do not disturb|通知を停止','仅记录任务，授权交回原助手|僅記錄任務，授權交回原助手|Track tasks silently and defer permissions to the agent|タスクのみ記録し、権限確認は元のアプリへ'),p,'DoNotDisturb')
+  toggle(row(options,5,'允许全屏打扰|允許全螢幕打擾|Interrupt full screen|全画面でも表示',''),p,'AllowFullscreen')
+  toggle(row(options,5,'立即抽卡|立即抽卡|Open immediately|すぐに開く','默认等待 5 秒，助手单独设置优先|預設等待 5 秒，助手單獨設定優先|Default delay is 5s. Agent delays take priority.|標準は5秒。個別設定を優先'),p,'InstantDeck')
+  toggle(row(options,5,'回到最后完成的任务|回到最後完成的任務|Return to the last finisher|最後に完了したタスクに戻る',''),p,'ReturnLast')
+   modal.showModal()
+  }
   const g=el(content,'div','group')
   toggle(row(g,4,'自动打开休息窗口|自動開啟休息視窗|Open the deck automatically|自動で休憩画面を開く','收到第一个任务时显示卡片。|收到第一個任務時顯示卡片。|Show cards when the first task starts.|最初のタスク開始時に表示。'),p,'Open')
   toggle(row(g,6,'完成后自动回切|完成後自動切換|Return to work|作業画面に戻る','最后一个任务结束后回到原窗口。|最後一個任務結束後回到原視窗。|Restore your window after the last task.|最後のタスク終了後に元の画面へ。'),p,'Return')
@@ -186,7 +197,7 @@ function draw(){
   el(content,'p','',t('托盘进程与游戏窗口缓存。|托盤程序與遊戲視窗快取。|Tray process and native game cache.|トレイプロセスとゲームキャッシュ。'))
   const stats=el(content,'div','metrics')
   const fields=['CPU','内存|記憶體|Memory|メモリ','缓存|快取|Cache|キャッシュ'].map(s=>{const m=el(stats,'div','metric');const v=el(m,'span','','…');el(m,'small','',t(s));return v})
-  const read=async cmd=>{const r=await call(cmd);fields[0].textContent=r.cpu.toFixed(1)+'%';fields[1].textContent=Math.round(r.memory/1048576)+' MB';fields[2].textContent=(r.cache/1048576).toFixed(1)+' MB'}
+  const read=async cmd=>{const r=await call(cmd);fields[0].textContent=r.available===false?'—':r.cpu.toFixed(1)+'%';fields[1].textContent=r.available===false?'—':Math.round(r.memory/1048576)+' MB';fields[2].textContent=(r.cache/1048576).toFixed(1)+' MB'}
   read('inspect');interval=setInterval(()=>read('inspect'),5000)
   const g=el(content,'div','group')
   toggle(row(g,2,'节能模式|節能模式|Battery saver|省電力モード','原生窗口限 30 FPS，重新打开生效。|原生視窗限 30 FPS，重開生效。|Reopen the native deck for a 30 FPS cap.|再度開くと30 FPSに制限。'),p,'LowPower')
@@ -217,6 +228,7 @@ save.onclick=async()=>{
    status(setup?'':'已保存|已儲存|Saved|保存しました')
    if(setup){done=true;draw()}else{Object.assign(installed,p.Connect);p.Repair={};draw()}
   }else if(result==='existing')status('已保护现有安装。请使用便携版。|已保護現有安裝。請使用可攜版。|Existing installation protected. Use portable mode.|既存のアプリを保護しました。ポータブル版をご利用ください。',true)
+  else if(result==='hookPath')status('安装路径含钩子不支持的字符，请换用不含引号、%、$、! 或反引号的路径。|安裝路徑含不支援的字元，請避開引號、%、$、! 和反引號。|Choose a path without quotes, %, $, ! or backticks for hooks.|引用符、%、$、!、バッククォートを含まないパスを選択してください。',true)
   else if(result==='running')status('请先退出旧版托盘|請先退出舊版托盤|Exit the running tray first|先にトレイを終了してください',true)
   else if(result==='shortcutError'){done=true;draw();$('.complete').textContent=model.Path;status('已安装，未能创建快捷方式|已安裝，無法建立捷徑|Installed without shortcut|ショートカット作成失敗',true)}
   else throw Error()

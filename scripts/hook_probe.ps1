@@ -39,6 +39,12 @@ try {
             $port = $configured
         }
     }
+    $active = Join-Path $env:APPDATA 'AgentFocus/auth/active.port'
+    if (Test-Path -LiteralPath $active) {
+        $actual = [int]([IO.File]::ReadAllText($active))
+        if ($actual -lt 1 -or $actual -gt 65535) { exit 0 }
+        $port = $actual
+    }
     $hookTokenPath = Join-Path $env:APPDATA 'AgentFocus/auth/hook.token'
     $hookToken = [System.IO.File]::ReadAllText($hookTokenPath).Trim()
     if ($hookToken -notmatch '^[a-f0-9]{64}$') { exit 0 }

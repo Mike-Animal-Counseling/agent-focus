@@ -33,8 +33,12 @@ func Load(configPath string) {
 	}
 	file = filepath.Join(filepath.Dir(configPath), "language.txt")
 	data, err := os.ReadFile(file)
-	if lang := strings.TrimSpace(string(data)); err == nil && Valid(lang) {
+	if lang := strings.TrimSpace(string(data)); err == nil && Valid(lang) && lang != code {
 		code = lang
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
 	}
 }
 func Valid(lang string) bool   { _, ok := catalog[lang]; return ok }

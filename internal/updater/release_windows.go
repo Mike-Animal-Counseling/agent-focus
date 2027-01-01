@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"agentfocus/internal/winpath"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -21,7 +22,7 @@ const project = "Mike-Animal-Counseling/agent-focus"
 const verifyScript = "$ErrorActionPreference='Stop';$s=Get-AuthenticodeSignature -LiteralPath $env:AF_BINARY;if($s.Status -ne 'Valid' -or !$s.TimeStamperCertificate){exit 1};$h=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($s.SignerCertificate.RawData)).Replace('-','');if($h -ne $env:AF_PUBLISHER){exit 2}"
 
 func Trusted(file string) bool {
-	if len(Publisher) != 64 || !filepath.IsAbs(file) {
+	if len(Publisher) != 64 || !winpath.Plain(file) {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -120,6 +121,9 @@ func Check(ctx context.Context, exe, current string) (string, error) {
 		}
 	}
 	path := exe + ".next.exe"
+	if !updatePaths(exe) {
+		return "", invalid
+	}
 	f, e := os.CreateTemp(filepath.Dir(exe), ".af-stage-*.exe")
 	if e != nil {
 		return "", e
@@ -133,7 +137,20 @@ func Check(ctx context.Context, exe, current string) (string, error) {
 	if e = os.Rename(f.Name(), path); e != nil {
 		return "", e
 	}
-	if e = os.WriteFile(path+".pending", []byte(digest), 0600); e != nil {
+	if !updatePaths(exe) {
+		return "", invalid
+	}
+	marker, err := os.CreateTemp(filepath.Dir(exe), ".af-pending-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(marker.Name())
+	_, err = marker.WriteString(digest)
+	closed := marker.Close()
+	if err != nil || closed != nil {
+		return "", invalid
+	}
+	if e = os.Rename(marker.Name(), path+".pending"); e != nil {
 		return "", e
 	}
 	return "staged", nil
@@ -142,6 +159,9 @@ func Check(ctx context.Context, exe, current string) (string, error) {
 // Only the installed executable may replace itself. The staged binary acts
 // as the helper while Windows holds the previous image open.
 func Launch(exe string) bool {
+	if !updatePaths(exe) {
+		return false
+	}
 	next := exe + ".next.exe"
 	if _, e := os.Stat(next); e != nil || !Trusted(exe) || !Trusted(next) {
 		return false
@@ -168,6 +188,9 @@ func Launch(exe string) bool {
 }
 func Install(dir string) error {
 	exe := filepath.Join(dir, "AgentFocus.exe")
+	if !updatePaths(exe) {
+		return invalid
+	}
 	self, e := os.Executable()
 	if e != nil || !strings.EqualFold(self, exe+".next.exe") || !Trusted(self) || !Trusted(exe) {
 		return invalid
@@ -180,39 +203,65 @@ func Install(dir string) error {
 	}
 	return swap(exe, src, Trusted, func(arg string) *exec.Cmd { return exec.Command(exe, arg) })
 }
-func swap(exe string, src []byte, verify func(string) bool, command func(string) *exec.Cmd) error {
-	backup := exe + ".previous"
-	var e error
-	if _, e = os.Stat(backup); e == nil {
-		return invalid
+func updatePaths(exe string) bool {
+	for _, suffix := range []string{"", ".previous", ".ready", ".next.exe", ".next.exe.pending"} {
+		if !winpath.Plain(exe + suffix) {
+			return false
+		}
 	}
+	return true
+}
+func replaceRetry(from, to string) error {
+	var err error
 	for i := 0; i < 80; i++ {
-		if e = os.Rename(exe, backup); e == nil {
-			break
+		if !winpath.Plain(from) || !winpath.Plain(to) {
+			return invalid
+		}
+		if err = os.Rename(from, to); err == nil {
+			return nil
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
+	return err
+}
+func swap(exe string, src []byte, verify func(string) bool, command func(string) *exec.Cmd) error {
+	if !updatePaths(exe) {
+		return invalid
+	}
+	backup, marker := exe+".previous", exe+".ready"
+	if _, e := os.Lstat(backup); !os.IsNotExist(e) {
+		return invalid
+	}
+	// Never remove the installed image until the complete candidate is verified.
+	f, e := os.CreateTemp(filepath.Dir(exe), ".af-verify-*.exe")
 	if e != nil {
 		return e
 	}
+	defer os.Remove(f.Name())
+	_, e = f.Write(src)
+	closed := f.Close()
+	if e != nil || closed != nil || !verify(f.Name()) || !updatePaths(exe) {
+		return invalid
+	}
+	if e = os.Remove(marker); e != nil && !os.IsNotExist(e) {
+		return e
+	}
+	if e = os.Link(exe, backup); e != nil {
+		return e
+	}
+	if e = replaceRetry(f.Name(), exe); e != nil {
+		_ = os.Remove(backup)
+		return e
+	}
 	restore := func() error {
-		if e := os.Rename(backup, exe); e != nil {
-			return e
+		if e := replaceRetry(backup, exe); e != nil {
+			return fmt.Errorf("rollback failed, previous image retained: %w", e)
 		}
 		return command("-rollback").Start()
 	}
-
-	f, e := os.OpenFile(exe, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
-	if e != nil {
+	if !verify(exe) {
 		return restore()
 	}
-	_, e = f.Write(src)
-	ce := f.Close()
-	if e != nil || ce != nil || !verify(exe) {
-		return restore()
-	}
-	marker := exe + ".ready"
-	_ = os.Remove(marker)
 	child := command("-verify-start")
 	if e = child.Start(); e != nil {
 		return restore()
@@ -225,7 +274,7 @@ func swap(exe string, src []byte, verify func(string) bool, command func(string)
 			return restore()
 		case <-time.After(250 * time.Millisecond):
 		}
-		if _, e = os.Stat(marker); e == nil {
+		if _, e = os.Stat(marker); e == nil && updatePaths(exe) {
 			_ = os.Remove(marker)
 			_ = os.Remove(backup)
 			return nil

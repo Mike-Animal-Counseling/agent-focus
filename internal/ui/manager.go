@@ -10,7 +10,8 @@ import "context"
 // Requests arrive from arbitrary goroutines (HTTP handlers, the dispatcher) and
 // are queued; the UI goroutine processes them one at a time.
 type Manager struct {
-	reqs chan uiRequest
+	Dialog func(ApprovalRequest) Decision
+	reqs   chan uiRequest
 }
 
 // uiRequest is one unit of work for the UI goroutine.
@@ -42,7 +43,11 @@ func (m *Manager) Run(stop <-chan struct{}) {
 					r.resp <- DecisionSkip
 					continue
 				}
-				d := showApprovalDialog(*r.approval)
+				show := m.Dialog
+				if show == nil {
+					show = showApprovalDialog
+				}
+				d := show(*r.approval)
 				r.resp <- d
 			case r.countdown > 0:
 				showCountdown(r.countdown, r.cancel)

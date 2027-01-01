@@ -93,23 +93,46 @@ export function apply(ctx) {
     for (const call of state.calls.values()) call?.abort?.abort()
     sessions.delete(session)
   }
+  // Retire abandoned turns without evicting an active permission dialog.
+  function expire() {
+    const cutoff = Date.now() - 2 * 60 * 60 * 1000
+    for (const [session, state] of sessions) {
+      if (state.seen > cutoff || [...state.calls.values()].some(call => call.abort)) continue
+      clear(session)
+      flow.send(session.id, 'stop')
+    }
+  }
+  const sweep = setInterval(expire, 60000)
+  sweep.unref?.()
   ctx.on('session/event', (session, event) => {
     if (event.type === 'turn/start') {
-      flow.send(session.id, 'start')
+      if (sessions.size >= 256) expire()
       clear(session)
-      if (sessions.size < 256) sessions.set(session, {id:randomUUID(), calls:new Map()})
+      if (sessions.size >= 256) return
+      flow.send(session.id, 'start')
+      sessions.set(session, {id:randomUUID(), seen:Date.now(), calls:new Map(), used:new Set()})
     }
     if (event.type === 'turn/end') {
       flow.send(session.id, 'stop')
       clear(session)
     }
-    const calls = sessions.get(session)?.calls, data = event.data
+    const state = sessions.get(session)
+    if (!state) return
+    state.seen = Date.now()
+    const calls = state.calls, data = event.data
     if (!calls || typeof data?.callId !== 'string' || !data.callId) return
     const key = data.callId
-    if (event.type === 'tool/result' || event.type === 'tool/call' && calls.has(key)) {
+    if (event.type !== 'tool/result' && event.type !== 'tool/call') return
+    if (event.type === 'tool/result' || state.used.has(key)) {
       calls.get(key)?.abort?.abort()
-      if (calls.has(key)) calls.set(key, null)
-    } else if (event.type === 'tool/call' && calls.size < 128 && typeof data.arguments === 'string' && Buffer.byteLength(data.arguments, "utf8") <= 8192) {
+      calls.delete(key)
+      return
+    }
+    // Keep only bounded IDs for replay detection, never completed arguments.
+    if (state.used.size >= 4096 || Buffer.byteLength(key) > 512) return
+    state.used.add(key)
+    if (calls.size < 128 && typeof data.arguments === 'string' && Buffer.byteLength(data.arguments, "utf8") <= 8192 &&
+        typeof data.name === 'string' && Buffer.byteLength(data.name) <= 128) {
       calls.set(key, {name:data.name, args:data.arguments})
     }
   })
@@ -143,6 +166,7 @@ export function apply(ctx) {
     return next()
   }, {prepend:true})
   ctx.effect(() => () => {
+    clearInterval(sweep)
     for (const session of sessions.keys()) clear(session)
     return flow.close()
   })

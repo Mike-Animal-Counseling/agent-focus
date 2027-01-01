@@ -60,8 +60,10 @@ func Lock(name string) (func(), error) {
 }
 func cacheRoot() string { return filepath.Join(os.Getenv("LOCALAPPDATA"), "AgentFocus", "native") }
 func Cache(clean bool) int64 {
+	return cacheSize(filepath.Join(filepath.Dir(cacheRoot()), "control"), clean) + cacheSize(cacheRoot(), clean) + cacheSize(filepath.Join(filepath.Dir(cacheRoot()), "surfaces"), clean)
+}
+func cacheSize(base string, clean bool) int64 {
 	var total int64
-	base := cacheRoot()
 	if !filepath.IsAbs(base) || link(filepath.Dir(base)) || link(base) {
 		return 0
 	}
@@ -188,6 +190,9 @@ func Panel(setup bool) {
 	data, _ := json.Marshal(model)
 	content := strings.NewReplacer("__MODEL__", string(data), "__TOKEN__", token, "__ART__", base64.StdEncoding.EncodeToString(deck.Mascot())).Replace(strings.NewReplacer("__HUB_CSS__", hubCSS, "__HUB_JS__", hubJS).Replace(page))
 	pid := uint32(os.Getppid())
+	if !sameProcess(pid) {
+		pid = 0
+	}
 	_, prev := metrics(pid)
 	then := time.Now()
 	installedOK := false
@@ -218,6 +223,9 @@ func Panel(setup bool) {
 			v.Dispatch(v.Terminate)
 			return "ok"
 		case "inspect", "clean":
+			if pid != 0 && !sameProcess(pid) {
+				pid = 0
+			}
 			ram, now := metrics(pid)
 			cpu := 0.0
 			if now > prev && time.Since(then) > 0 {
@@ -225,7 +233,7 @@ func Panel(setup bool) {
 			}
 			then = time.Now()
 			prev = now
-			return map[string]any{"memory": ram, "cpu": cpu, "cache": Cache(action == "clean")}
+			return map[string]any{"available": pid != 0 && ram > 0, "memory": ram, "cpu": cpu, "cache": Cache(action == "clean")}
 		case "reset":
 			if !setup {
 				if e := atomic(filepath.Join(filepath.Dir(Path()), "reset.request"), []byte("1")); e == nil {
@@ -271,6 +279,9 @@ func Panel(setup bool) {
 				}
 			}
 			if err := save(home, exe, source, p, model.Pref.Connect); err != nil {
+				if err == errHookPath {
+					return "hookPath"
+				}
 				return "saveError"
 			}
 			if locale.Set(p.Language) != nil {
@@ -320,10 +331,11 @@ func Game() {
 		return
 	}
 	defer v.Destroy()
-	addr := fmt.Sprintf("http://127.0.0.1:%d/deck/", cfg.HookServerPort)
+	addr := fmt.Sprintf("http://127.0.0.1:%d/deck/", config.RuntimePort(cfg.HookServerPort))
 	if Read().LowPower {
 		addr += "?eco=1"
 	}
+	watchParent(v.Window())
 	v.Navigate(addr)
 	v.Run()
 }

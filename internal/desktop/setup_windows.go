@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const Version = "0.7.1"
+const Version = "0.8.0"
 
 var managed = []string{"windsurf", "trae", "droid", "codex", "claude", "gemini", "cursor", "copilot", "antigravity", "deepseek", "opencode", "pi"}
 var events = map[string][]string{"windsurf": {"pre_user_prompt", "post_cascade_response"}, "trae": {"UserPromptSubmit", "Stop"}, "droid": {"UserPromptSubmit", "Stop", "SessionEnd"}, "cursor": {"beforeSubmitPrompt", "stop"}, "copilot": {"userPromptSubmitted", "agentStop", "sessionEnd"}, "antigravity": {"PreInvocation", "Stop"}, "codex": {"UserPromptSubmit", "PermissionRequest", "Stop"}, "claude": {"UserPromptSubmit", "PermissionRequest", "Stop", "StopFailure", "SessionEnd"}, "gemini": {"BeforeAgent", "BeforeTool", "AfterAgent", "SessionEnd"}}
@@ -29,19 +29,24 @@ const first = "# === AgentFocus hooks (managed by install.ps1) ==="
 const last = "# === end AgentFocus hooks ==="
 
 type Preferences struct {
-	Open       bool
-	Native     bool
-	Return     bool
-	AutoUpdate bool
-	LowPower   bool
-	Timeout    int
-	Delay      int
-	Language   string
-	Connect    map[string]bool
-	Repair     map[string]bool
-	Rules      map[string]Rule
+	Open            bool
+	Native          bool
+	Return          bool
+	AutoUpdate      bool
+	LowPower        bool
+	DoNotDisturb    bool
+	AllowFullscreen bool
+	InstantDeck     bool
+	ReturnLast      bool
+	Timeout         int
+	Delay           int
+	Language        string
+	Connect         map[string]bool
+	Repair          map[string]bool
+	Rules           map[string]Rule
 }
 type Model struct {
+	Health            map[string]Diagnostic
 	Logos             map[string]string
 	Upgrade           bool
 	Catalog           json.RawMessage
@@ -140,6 +145,9 @@ func atomic(path string, data []byte) error {
 	}
 	return os.Rename(f.Name(), path)
 }
+
+var errHookPath = errors.New("unsupported hook path")
+
 func codexBlock(raw []byte, exe string, on bool) ([]byte, error) {
 	s := string(raw)
 	i, j := strings.Index(s, first), strings.Index(s, last)
@@ -154,7 +162,7 @@ func codexBlock(raw []byte, exe string, on bool) ([]byte, error) {
 	}
 	adapter := filepath.Join(filepath.Dir(exe), "hook_probe.ps1")
 	if strings.ContainsAny(adapter, "\"'\r\n%$!") {
-		return nil, errors.New("unsupported characters")
+		return nil, errHookPath
 	}
 	cmd := "powershell -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File \"" + adapter + "\""
 	s = strings.TrimRight(s, "\n\r") + "\r\n\r\n" + first + "\r\n"
@@ -164,17 +172,43 @@ func codexBlock(raw []byte, exe string, on bool) ([]byte, error) {
 		if ev == "PermissionRequest" {
 			timeout = 120
 			if strings.ContainsAny(exe, "\"'\r\n%$!") {
-				return nil, errors.New("unsupported characters")
+				return nil, errHookPath
 			}
 			eventCmd = fmt.Sprintf("\"%s\" -hook codex review", exe)
 		}
 		s += fmt.Sprintf("[[hooks.%s]]\r\nmatcher = \".*\"\r\n[[hooks.%s.hooks]]\r\ntype = \"command\"\r\ncommand = \"true\"\r\ncommand_windows = '%s'\r\ntimeout = %d\r\nstatusMessage = \"AgentFocus\"\r\n", ev, ev, eventCmd, timeout)
 	}
+	if i >= 0 {
+		// Replace only the managed section, preserving the surrounding TOML verbatim.
+		original := string(raw)
+		block := s[strings.Index(s, first):] + last
+		if !strings.Contains(original[i:j], "\r\n") {
+			block = strings.ReplaceAll(block, "\r\n", "\n")
+		}
+		return []byte(original[:i] + block + original[j+len(last):]), nil
+	}
 	return []byte(s + last + "\r\n"), nil
 }
 func updateJSON(raw []byte, exe, a string, on bool, veto bool) ([]byte, error) {
+	out, err := renderJSON(raw, exe, a, on, veto)
+	if err == nil && len(raw) != 0 {
+		// Compare without converting large JSON integers to floating point.
+		var buf bytes.Buffer
+		dec := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(raw, []byte{239, 187, 191})))
+		dec.UseNumber()
+		var original any
+		if dec.Decode(&original) == nil && json.Compact(&buf, out) == nil {
+			canonical, e := json.Marshal(original)
+			if e == nil && bytes.Equal(canonical, buf.Bytes()) {
+				return raw, nil
+			}
+		}
+	}
+	return out, err
+}
+func renderJSON(raw []byte, exe, a string, on bool, veto bool) ([]byte, error) {
 	if strings.ContainsAny(exe, "\r\n\"%$!"+string(rune(96))) {
-		return nil, errors.New("unsupported path")
+		return nil, errHookPath
 	}
 	root := map[string]any{}
 	if len(raw) > 0 {
@@ -213,12 +247,16 @@ func updateJSON(raw []byte, exe, a string, on bool, veto bool) ([]byte, error) {
 			return nil, errors.New("invalid group")
 		}
 		keep := []any{}
+		index := -1
 		for _, item := range groups {
 			group, _ := item.(map[string]any)
 			list, _ := group["hooks"].([]any)
 			if len(list) == 1 && (group["matcher"] == matcher || ev == "PermissionRequest" && (group["matcher"] == "^Bash$" || group["matcher"] == "^(Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.+__.+)$")) {
 				entry, _ := list[0].(map[string]any)
 				if entry["command"] == command && entry["type"] == "command" {
+					if index < 0 {
+						index = len(keep)
+					}
 					continue
 				}
 			}
@@ -235,7 +273,12 @@ func updateJSON(raw []byte, exe, a string, on bool, veto bool) ([]byte, error) {
 				group["matcher"] = matcher
 			}
 			group["hooks"] = []any{map[string]any{"type": "command", "command": command, "timeout": seconds}}
-			keep = append(keep, group)
+			if index < 0 {
+				index = len(keep)
+			}
+			keep = append(keep, nil)
+			copy(keep[index+1:], keep[index:])
+			keep[index] = group
 		}
 		if len(keep) > 0 {
 			hooks[ev] = keep

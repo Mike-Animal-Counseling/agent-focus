@@ -50,10 +50,11 @@ func claudeInput(tool string, raw json.RawMessage) (string, bool) {
 	if json.Unmarshal(raw, &obj) != nil {
 		return "", false
 	}
-	has := func(k string, empty bool) bool {
+	hasField := func(obj map[string]json.RawMessage, k string, empty bool) bool {
 		var v string
 		return len(obj[k]) > 0 && obj[k][0] == '"' && json.Unmarshal(obj[k], &v) == nil && (empty && v == "" || Clean(v, 8192))
 	}
+	has := func(k string, empty bool) bool { return hasField(obj, k, empty) }
 	switch tool {
 	case "Edit":
 		if !has("file_path", false) || !has("old_string", true) || !has("new_string", true) {
@@ -69,8 +70,8 @@ func claudeInput(tool string, raw json.RawMessage) (string, bool) {
 			return "", false
 		}
 		for _, entry := range edits {
-			obj = nil
-			if json.Unmarshal(entry, &obj) != nil || !has("old_string", true) || !has("new_string", true) {
+			var item map[string]json.RawMessage
+			if json.Unmarshal(entry, &item) != nil || !hasField(item, "old_string", true) || !hasField(item, "new_string", true) {
 				return "", false
 			}
 		}
@@ -91,11 +92,20 @@ func claudeInput(tool string, raw json.RawMessage) (string, bool) {
 	var fields []string
 	switch tool {
 	case "Edit":
-		fields = []string{"file_path", "old_string", "new_string"}
+		fields = []string{"file_path"}
+		if _, ok := obj["replace_all"]; ok {
+			fields = append(fields, "replace_all")
+		}
+		fields = append(fields, "old_string", "new_string")
 	case "Write":
 		fields = []string{"file_path", "content"}
 	case "NotebookEdit":
-		fields = []string{"notebook_path", "new_source"}
+		fields = []string{"notebook_path"}
+		for _, k := range []string{"cell_id", "cell_type", "edit_mode", "new_source"} {
+			if _, ok := obj[k]; ok {
+				fields = append(fields, k)
+			}
+		}
 	}
 	if len(fields) == 0 || len(fields) != len(obj) {
 		return pretty, true
@@ -103,7 +113,9 @@ func claudeInput(tool string, raw json.RawMessage) (string, bool) {
 	var view strings.Builder
 	for _, key := range fields {
 		var v string
-		if !has(key, true) || json.Unmarshal(obj[key], &v) != nil {
+		if key == "replace_all" && (string(obj[key]) == "true" || string(obj[key]) == "false") {
+			v = string(obj[key])
+		} else if !has(key, true) || json.Unmarshal(obj[key], &v) != nil {
 			return pretty, true
 		}
 		view.WriteString(key + ":\n│ ")
@@ -117,18 +129,19 @@ func claudeInput(tool string, raw json.RawMessage) (string, bool) {
 }
 
 type Packet struct {
-	Agent   string          `json:"agent"`
-	Session string          `json:"session_id"`
-	Event   string          `json:"hook_event_name"`
-	Tool    string          `json:"tool_name"`
-	Input   json.RawMessage `json:"tool_input"`
+	Workspace string          `json:"cwd,omitempty"`
+	Agent     string          `json:"agent"`
+	Session   string          `json:"session_id"`
+	Event     string          `json:"hook_event_name"`
+	Tool      string          `json:"tool_name"`
+	Input     json.RawMessage `json:"tool_input"`
 }
 
 func (p Packet) Normalize() (Request, bool) {
 	if p.Agent == "" {
 		p.Agent = "codex"
 	}
-	q := Request{Agent: p.Agent, Session: p.Session, Tool: p.Tool, Transport: "hook"}
+	q := Request{Workspace: p.Workspace, Agent: p.Agent, Session: p.Session, Tool: p.Tool, Transport: "hook"}
 	h, ok := Hooks[p.Agent]
 	if !ok || p.Event != h.Event {
 		return q, false

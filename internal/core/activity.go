@@ -2,15 +2,18 @@ package core
 
 import (
 	"agentfocus/internal/event"
-	"sort"
+
 	"time"
 )
 
 type sample struct {
+	segment
 	key     [2]string
 	seconds int
 }
 type AgentStats struct {
+	Ready     bool `json:"ready,omitempty"`
+	Elapsed   int  `json:"elapsed"`
 	Waiting   int  `json:"waiting,omitempty"`
 	Active    int  `json:"active"`
 	Completed int  `json:"completed"`
@@ -27,6 +30,9 @@ type Activity struct {
 	Generation int                   `json:"generation"`
 }
 type tracker struct {
+	seq        uint64
+	live       map[[2]string]Task
+	recent     []Task
 	since      map[[2]string]time.Time
 	samples    []sample
 	stats      map[string]AgentStats
@@ -40,7 +46,9 @@ func (t *tracker) record(key [2]string, ev event.Event) {
 	}
 	if t.since == nil {
 		t.since = make(map[[2]string]time.Time)
-		t.stats = make(map[string]AgentStats)
+		if t.stats == nil {
+			t.stats = make(map[string]AgentStats)
+		}
 	}
 	a := t.stats[key[0]]
 	if ev.Kind == event.SessionStarted {
@@ -48,14 +56,17 @@ func (t *tracker) record(key [2]string, ev event.Event) {
 			t.generation++
 		}
 		t.since[key] = now
+		t.begin(key, ev, now)
 		a.Failed = false
 	} else {
 		elapsed := int(now.Sub(t.since[key]).Seconds())
+		v := t.live[key]
+		t.end(key, elapsed, ev.Failed)
 		delete(t.since, key)
 		a.Completed++
 		a.Failed = ev.Failed
 		if !ev.Failed && elapsed > 0 && elapsed <= 3600 {
-			t.samples = append(t.samples, sample{key, elapsed})
+			t.samples = append(t.samples, sample{segment{v.Project, v.Category}, key, elapsed})
 			if len(t.samples) > 64 {
 				t.samples = t.samples[1:]
 			}
@@ -80,31 +91,12 @@ func (e *engine) Activity() Activity {
 		}
 		a := out.Agents[name]
 		a.Active++
-		var group, session []int
-		elapsed := int(time.Since(start).Seconds())
-		for _, v := range t.samples {
-			if v.key[0] != name || v.seconds <= elapsed {
-				continue
-			}
-			group = append(group, v.seconds)
-			if v.key == k {
-				session = append(session, v.seconds)
-			}
-		}
-		if len(session) >= 3 {
-			group = session
-		}
-		sort.Ints(group)
-		left := 60 - elapsed
-		if len(group) > 0 {
-			left = group[len(group)/2] - elapsed
-		}
-		if left < 5 {
-			left = 5
-		}
-		if left > a.Seconds {
+		elapsed := max(0, int(time.Since(start).Seconds()))
+		a.Elapsed = max(a.Elapsed, elapsed)
+		left, n := t.predict(k, elapsed)
+		if left > a.Seconds || a.Active == 1 {
 			a.Seconds = left
-			a.Samples = len(group)
+			a.Samples = n
 		}
 		out.Agents[name] = a
 	}

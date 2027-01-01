@@ -15,7 +15,20 @@ var trayIcon []byte
 // TrayController wires the system tray menu to the rest of the app. All fields
 // are supplied by the caller (cmd/agentfocus) so the ui package stays decoupled
 // from core/watcher concrete types.
+func TasksLabel() string {
+	switch locale.Code() {
+	case "zh-CN":
+		return "任务中心"
+	case "zh-TW":
+		return "任務中心"
+	case "ja":
+		return "タスクセンター"
+	}
+	return "Task center"
+}
+
 type TrayController struct {
+	Tasks    func()
 	OpenDeck func()
 	Settings func()
 	// SetEnabled toggles the engine (pause/resume).
@@ -39,6 +52,7 @@ func (t *TrayController) onReady() {
 	systray.SetTooltip("AgentFocus")
 
 	labels := locale.Current()
+	mTasks := systray.AddMenuItem(TasksLabel(), "")
 	mDeck := systray.AddMenuItem(labels.Draw, "")
 	mToggle := systray.AddMenuItem(labels.Pause, "")
 	languageTitle := func() string {
@@ -73,6 +87,7 @@ func (t *TrayController) onReady() {
 			case <-locale.Changes():
 				labels = locale.Current()
 				mDeck.SetTitle(labels.Draw)
+				mTasks.SetTitle(TasksLabel())
 				mConfig.SetTitle(labels.Settings)
 				mQuit.SetTitle(labels.Quit)
 				mLanguage.SetTitle(languageTitle())
@@ -87,6 +102,10 @@ func (t *TrayController) onReady() {
 					} else {
 						item.Uncheck()
 					}
+				}
+			case <-mTasks.ClickedCh:
+				if t.Tasks != nil {
+					t.Tasks()
 				}
 			case <-mDeck.ClickedCh:
 				if t.OpenDeck != nil {

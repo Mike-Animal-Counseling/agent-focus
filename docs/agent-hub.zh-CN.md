@@ -1,4 +1,4 @@
-# AgentFocus v0.7.1 预览版使用说明
+# AgentFocus v0.8.0 预览版使用说明
 
 适用于 Windows x64，需要 Microsoft Edge WebView2 运行时。[助手图标来源与校验值](agent-icons.md)可离线查看。本包的 EXE 和 VSIX 均未签名，自动更新已关闭。请保留原来的配置备份。
 

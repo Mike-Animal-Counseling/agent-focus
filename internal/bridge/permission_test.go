@@ -5,6 +5,7 @@ import (
 	"agentfocus/internal/review"
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -125,5 +126,38 @@ func TestEmptyObjectMissingKind(t *testing.T) {
 	r.out.Write([]byte(line))
 	if out.next(t) != line {
 		t.Fatal("fallback changed")
+	}
+}
+
+func TestSaturatedRouterAndCompactInput(t *testing.T) {
+	in, out := make(messages, 8), make(messages, 8)
+	seen := make(chan string, 1)
+	r := newRouter("opencode", func(_ context.Context, q review.Request) review.Result {
+		seen <- q.Detail
+		return review.Result{Decision: "skip"}
+	}, in, out)
+	defer r.close()
+	for i := 0; i < 2048; i++ {
+		key := "old" + strconv.Itoa(i)
+		r.sessions[key] = "abandoned"
+		r.started[key] = time.Now().Add(-25 * time.Hour)
+	}
+	r.in.Write([]byte(promptPacket))
+	if len(r.sessions) != 1 {
+		t.Fatal("stale prompts not released")
+	}
+	input := `{"file":"` + strings.Repeat("a", 8164) + `"}`
+	line := strings.Replace(permissionPacket, `{"file":"example.txt"}`, input, 1)
+	r.out.Write([]byte(line))
+	if out.next(t) != line {
+		t.Fatal("changed original packet")
+	}
+	select {
+	case detail := <-seen:
+		if detail != "Edit example\n"+input {
+			t.Fatal("lost fields")
+		}
+	default:
+		t.Fatal("missed review")
 	}
 }

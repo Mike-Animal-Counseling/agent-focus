@@ -6,6 +6,7 @@ import (
 	"agentfocus/internal/locale"
 	"fmt"
 	"log"
+	"runtime"
 	"syscall"
 	"time"
 	"unsafe"
@@ -142,6 +143,7 @@ func wndProc(hwnd windows.HWND, msg uint32, wParam, lParam uintptr) uintptr {
 		drawRc := rectW{padX, 0, toastW - padX, toastH}
 		procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(txt)), ^uintptr(0),
 			uintptr(unsafe.Pointer(&drawRc)), dtSingleline|dtCenter|dtVcenter)
+		runtime.KeepAlive(txt)
 		if oldFont != 0 {
 			procSelectObject.Call(hdc, oldFont)
 		}
@@ -236,14 +238,21 @@ func showCountdown(seconds int, cancel <-chan struct{}) {
 		right = int32(scrW)
 		bottom = int32(scrH)
 	}
-	x := right - toastW - marginX
-	y := bottom - toastH - bottomGap
-	if x < 0 {
-		x = 0
+	fg, _, _ := user32.NewProc("GetForegroundWindow").Call()
+	mon, _, _ := user32.NewProc("MonitorFromWindow").Call(fg, 2)
+	var mi struct {
+		Size       uint32
+		Area, Work rectW
+		Flags      uint32
 	}
-	if y < 0 {
-		y = 0
+	mi.Size = uint32(unsafe.Sizeof(mi))
+	if ok, _, _ := user32.NewProc("GetMonitorInfoW").Call(mon, uintptr(unsafe.Pointer(&mi))); ok != 0 {
+		wa = mi.Work
+		right = wa.right
+		bottom = wa.bottom
 	}
+	x := max(wa.left, right-toastW-marginX)
+	y := max(wa.top, bottom-toastH-bottomGap)
 
 	hInst, _, _ := procGetModuleHandleW.Call(0)
 	// NOTE: do NOT use WS_EX_LAYERED here. A layered window is invisible until

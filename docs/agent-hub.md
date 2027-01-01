@@ -1,6 +1,6 @@
-# AgentFocus 0.7.1 · Agent Hub preview
+# AgentFocus 0.8.0 · Agent Hub preview
 
-Windows x64, WebView2. This preview is unsigned. The installer accepts the known 0.6.0 and 0.7.0 previews or the identical build, backs up the replaced file and refuses unknown existing executables. Quit the previous tray before upgrading. Keep the executable name AgentFocus-Setup.exe to launch setup, or run AgentFocus.exe -setup. The portable executable also supports -settings.
+Windows x64, WebView2. This preview is unsigned. The installer accepts the known 0.6.0, 0.7.0 and 0.7.1 previews or the identical build, backs up the replaced file and refuses unknown existing executables. Quit the previous tray before upgrading. Keep the executable name AgentFocus-Setup.exe to launch setup, or run AgentFocus.exe -setup. The portable executable also supports -settings.
 
 ## Choose one connection per agent
 

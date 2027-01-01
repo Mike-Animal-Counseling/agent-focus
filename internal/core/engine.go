@@ -44,6 +44,7 @@ func (e *engine) SetEnabled(enabled bool) {
 		clear(e.active)
 		clear(e.last)
 		clear(e.tracker.since)
+		clear(e.tracker.live)
 		e.state = Idle
 	}
 	e.mu.Unlock()
@@ -65,6 +66,14 @@ func (e *engine) Process(ev event.Event) []event.Action {
 		at = time.Now()
 	}
 	switch ev.Kind {
+	case event.AgentReady:
+		if e.tracker.stats == nil {
+			e.tracker.stats = map[string]AgentStats{}
+		}
+		a := e.tracker.stats[ev.Agent]
+		a.Ready = true
+		e.tracker.stats[ev.Agent] = a
+		return nil
 	case event.PermissionPending:
 		if len(e.active) > 0 && len(e.permissions) < 2048 {
 			e.permissions[key] = at
@@ -160,6 +169,7 @@ func (e *engine) Expire(now time.Time, timeout time.Duration) int {
 			delete(e.active, k)
 			e.clearPending(k[0])
 			delete(e.tracker.since, k)
+			delete(e.tracker.live, k)
 			n++
 		}
 	}

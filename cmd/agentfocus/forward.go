@@ -16,9 +16,11 @@ import (
 )
 
 type signalPayload struct {
-	Agent   string `json:"agent"`
-	Session string `json:"session_id"`
-	Event   string `json:"hook_event_name"`
+	Cwd      string `json:"cwd,omitempty"`
+	Category string `json:"task_type,omitempty"`
+	Agent    string `json:"agent"`
+	Session  string `json:"session_id"`
+	Event    string `json:"hook_event_name"`
 }
 
 // Read only lifecycle metadata. Do not pass prompt content or tool inputs.
@@ -26,9 +28,10 @@ func signalFrom(args []string, in io.Reader) (signalPayload, bool) {
 	var p signalPayload
 	switch {
 	case len(args) == 3 && args[0] != "" && agents.Name(args[0]) != "" && (args[1] == "start" || args[1] == "stop" || args[1] == "heartbeat"):
-		p = signalPayload{args[0], args[2], args[1]}
+		p = signalPayload{Agent: args[0], Session: args[2], Event: args[1]}
 	case len(args) == 2 && (args[0] == "droid" || args[0] == "trae" || args[0] == "windsurf" || args[0] == "copilot" || args[0] == "cursor" || args[0] == "antigravity") && (args[1] == "start" || args[1] == "stop"):
 		var h struct {
+			Cwd          string `json:"cwd"`
 			Session      string `json:"sessionId"`
 			Snake        string `json:"session_id"`
 			Trajectory   string `json:"trajectory_id"`
@@ -39,7 +42,7 @@ func signalFrom(args []string, in io.Reader) (signalPayload, bool) {
 		if json.NewDecoder(io.LimitReader(in, 8<<20)).Decode(&h) != nil {
 			return p, false
 		}
-		p = signalPayload{args[0], h.Session, args[1]}
+		p = signalPayload{Agent: args[0], Session: h.Session, Event: args[1], Cwd: h.Cwd}
 		if p.Session == "" {
 			p.Session = h.Snake
 		}
@@ -66,7 +69,7 @@ func signalFrom(args []string, in io.Reader) (signalPayload, bool) {
 			return p, false
 		}
 	case len(args) == 2 && (args[0] == "heartbeat" || args[0] == "start" || args[0] == "stop"):
-		p = signalPayload{"generic", args[1], args[0]}
+		p = signalPayload{Agent: "generic", Session: args[1], Event: args[0]}
 	default:
 		return p, false
 	}
@@ -97,10 +100,22 @@ func forward(args []string) {
 	if !ok {
 		return
 	}
-	sendSignal(p.Agent, p.Event, p.Session)
+	sendPacket(p)
 }
 func sendSignal(agent, kind, job string) bool {
-	p := signalPayload{agent, job, kind}
+	return sendPacket(signalPayload{Agent: agent, Session: job, Event: kind})
+}
+func sendPacket(p signalPayload) bool {
+	if p.Cwd == "" && len(os.Args) > 1 && (os.Args[1] == "-acp" || os.Args[1] == "-run") {
+		p.Cwd, _ = os.Getwd()
+		p.Category = os.Args[1][1:]
+	}
+	if p.Cwd != "" {
+		p.Cwd = filepath.Base(p.Cwd)
+	}
+	if p.Category == "" {
+		p.Category = os.Getenv("AGENTFOCUS_TASK_TYPE")
+	}
 	res := post("hook", p, 2*time.Second)
 	if res == nil {
 		return false
@@ -157,7 +172,7 @@ func postCtx(ctx context.Context, endpoint string, p any, timeout time.Duration)
 		return nil
 	}
 	data, _ := json.Marshal(p)
-	req, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("http://127.0.0.1:%d/%s", cfg.HookServerPort, endpoint), bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("http://127.0.0.1:%d/%s", config.RuntimePort(cfg.HookServerPort), endpoint), bytes.NewReader(data))
 	if err != nil {
 		return nil
 	}

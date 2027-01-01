@@ -39,6 +39,8 @@ jobs:
           python -m pip install playwright pillow
           python -m playwright install chromium --only-shell
           python -B scripts/desktop_test.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B scripts/surface_test.py
       - name: Build unsigned preview
         run: go build -ldflags="-H windowsgui" -o AgentFocus.exe ./cmd/agentfocus
       - name: Exercise ACP with an isolated tray and local peer

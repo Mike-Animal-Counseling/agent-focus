@@ -6,13 +6,13 @@ const { randomUUID } = require('node:crypto')
 const { EventEmitter } = require('node:events')
 const vm = require('node:vm')
 const raw = readFileSync(path.join(__dirname,'../internal/desktop/adapter.mjs'),'utf8').replaceAll('\r\n','\n')
-function fixture(agent,exec){
+function fixture(agent,exec,clock=Date){
  const calls=[],listeners={}
  const source=(raw.split('// @')[0]+raw.split('// @'+agent+'\n')[1].split('// @')[0])
   .replace(/^import .*$/gm,'').replace('__EXE__','"AgentFocus.exe"').replace('__AGENT__',agent)
   .replace('export default','module.exports.default =').replace('export function apply','module.exports.apply = function apply').replaceAll('export const','const')
  const module={exports:{}}
- vm.runInNewContext(source,{module,Buffer,randomUUID,setInterval,clearInterval,AbortController,execFile:(exe,args,opt,cb)=>{calls.push(Array.from(args));if(args[2]==="review"&&exec)return exec(args,opt,cb);cb()}})
+ vm.runInNewContext(source,{Date:clock,module,Buffer,randomUUID,setInterval,clearInterval,AbortController,execFile:(exe,args,opt,cb)=>{calls.push(Array.from(args));if(args[2]==="review"&&exec)return exec(args,opt,cb);cb()}})
  return {plugin:module.exports, calls, listeners, ctx:{on:(k,f)=>listeners[k]=f,effect:f=>{listeners.close=f()}}}
 }
 function verify(calls,id){
@@ -109,5 +109,24 @@ test('DeepSeek Web correlates tool calls, delegates on skip and cancels pending 
    assert.equal(await pending,'cancelled')
    event(session,{type:'tool/result',data:{callId:'key'}})
    assert.equal(await ask(req,next),'native')
+ }finally{await listeners.close()}
+})
+
+
+test('DeepSeek releases finished calls, rejects reused IDs and ages out abandoned sessions',async()=>{
+ let now=0
+ const {ctx,plugin,listeners}=fixture('deepseek',(_args,_opt,cb)=>({stdin:{on(){},end(){cb(null,'{"decision":"allow"}')}}}),{now:()=>now})
+ plugin.apply(ctx)
+ const send=listeners['session/event'],ask=listeners['approval/request']
+ try{
+  for(let n=0;n<256;n++)send({id:String(n)},{type:'turn/start'})
+  now=7200001
+  const session={id:'fresh'}
+  send(session,{type:'turn/start'})
+  const start=callId=>send(session,{type:'tool/call',data:{callId,name:'run',arguments:'{}'}})
+  for(let n=0;n<180;n++){start(String(n));send(session,{type:'tool/result',data:{callId:String(n)}})}
+  const check=callId=>ask({agent:{session},toolName:'run',callId},()=> 'native')
+  start('0');assert.equal(await check('0'),'native')
+  start('fresh');assert.equal(await check('fresh'),'allowed-once')
  }finally{await listeners.close()}
 })

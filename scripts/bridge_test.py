@@ -37,14 +37,46 @@ def test_dialogs(peer,app):
     def write(**p):
         peer.stdin.write(json.dumps(dict(jsonrpc="2.0",**p))+'\n')
         peer.stdin.flush()
+    import psutil
     owner="OpenCode"
+    def click(hwnd,button):
+        pid=wt.DWORD()
+        ctypes.windll.user32.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+        if pid.value==app.pid:
+            ctypes.windll.user32.PostMessageW(hwnd,0x400+102,button,0)
+            return
+        assert psutil.Process(pid.value).ppid()==app.pid
+        label={101:'Allow once',102:'Deny',103:'Skip Esc'}[button]
+        sp.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',f'''
+        $ErrorActionPreference='Stop'
+        Add-Type -AssemblyName UIAutomationClient
+        Add-Type -AssemblyName UIAutomationTypes
+        $w=[Windows.Automation.AutomationElement]::FromHandle([IntPtr]{hwnd})
+        $filter=New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty,'{label}')
+        for($i=0;$i -lt 40;$i++){{
+          $b=$w.FindFirst([Windows.Automation.TreeScope]::Descendants,$filter)
+          if($b -and $b.Current.IsEnabled -and !$b.Current.IsOffscreen){{
+            $proc=Get-Process -Id {pid.value}
+            if($proc.MainWindowHandle -ne [IntPtr]{hwnd}){{throw "Unexpected test window"}}
+            $b.SetFocus()
+            Start-Sleep -Milliseconds 350
+            $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Start-Sleep -Milliseconds 250
+            exit 0
+          }}
+          Start-Sleep -Milliseconds 100
+        }}
+        exit 1'''],check=True,timeout=10)
+        wait_dialog(False)
+
     def dialog():
         found=[]
+        children={p.pid for p in psutil.Process(app.pid).children()}
         @ctypes.WINFUNCTYPE(wt.BOOL,wt.HWND,wt.LPARAM)
         def visit(hwnd,_):
             pid=wt.DWORD()
             ctypes.windll.user32.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
-            if pid.value==app.pid:
+            if pid.value==app.pid or pid.value in children:
                 name=ctypes.create_unicode_buffer(128)
                 ctypes.windll.user32.GetWindowTextW(hwnd,name,128)
                 if name.value=='AgentFocus · '+owner:
@@ -66,7 +98,7 @@ def test_dialogs(peer,app):
             if choice=='cancel':
                 write(method='session/cancel',params={'sessionId':'fixture'})
             else:
-                ctypes.windll.user32.PostMessageW(hwnd,0x400+102,{'yes':101,'no':102,'skip':103}[choice],0)
+                click(hwnd,{'yes':101,'no':102,'skip':103}[choice])
             packet=received.get(timeout=6)
             wait_dialog(False)
             if choice=='skip':
@@ -93,7 +125,8 @@ def test_dialogs(peer,app):
                         if body is not None:hook.stdin.write(json.dumps(packet).encode())
                         hook.stdin.close()
                         hwnd,=wait_dialog(True)
-                        ctypes.windll.user32.PostMessageW(hwnd,0x400+102,button,0)
+                        print(agent,tool,decision,flush=True)
+                        click(hwnd,button)
                         hook.wait(7)
                         reply=json.loads(hook.stdout.read() or b'{}')
                         if body is None:assert reply==dict(decision=decision)
@@ -101,7 +134,7 @@ def test_dialogs(peer,app):
                         else:assert reply['hookSpecificOutput']['decision']==dict(behavior=decision)
                         wait_dialog(False)
                     finally:
-                        if hook.poll() is None:hook.terminate()
+                        if hook.poll() is None:hook.terminate();hook.wait(5)
         print("PASS Claude Edit, Write, MCP, Codex, DeepSeek plugin and Custom SDK native dialogs")
         print("PASS Windows ACP dialog, cancel, deny, allow once, skip to client")
     finally:
@@ -133,14 +166,15 @@ def check(agent,active,waiting=0):
     raise AssertionError((agent,active,waiting))
 
 exe=Path(sys.argv[1]).resolve(strict=True)
-with tempfile.TemporaryDirectory(prefix='af07-') as tmp:
+with tempfile.TemporaryDirectory(prefix='af080-dialog-') as tmp:
     env={**os.environ,'APPDATA':tmp,'LOCALAPPDATA':tmp,'USERPROFILE':tmp,'CODEX_HOME':str(Path(tmp)/'.codex')}
     with socket.socket() as s:
         s.bind(('127.0.0.1',0));port=s.getsockname()[1]
     url=f'http://127.0.0.1:{port}/deck/state'
     d=Path(tmp)/'AgentFocus';d.mkdir()
     (d/'config.json').write_text(json.dumps(dict(hookServerPort=port,relaxEnabled=False)))
-    (d/'desktop.json').write_text(json.dumps(dict(Open=False,Return=False,Delay=3,Timeout=120,Language='en',Rules=dict(opencode=dict(ReviewACP=dialogs)))))
+    (d/'desktop.json').write_text(json.dumps(dict(Open=False,Return=False,AllowFullscreen=True,Delay=3,Timeout=120,Language='en',Rules=dict(opencode=dict(ReviewACP=dialogs)))))
+    (d/'language.txt').write_text('en')
     app=sp.Popen([exe],env=env,cwd=tmp)
     try:
         check('OpenCode',0)
@@ -184,4 +218,6 @@ with tempfile.TemporaryDirectory(prefix='af07-') as tmp:
         finally:
             if runner.poll() is None:runner.wait(8)
         print('PASS hooks and process wrapper')
-    finally:close_app(app)
+    finally:
+        close_app(app)
+        if dialogs:time.sleep(2)

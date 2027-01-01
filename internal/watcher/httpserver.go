@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -34,6 +35,8 @@ type Approver interface {
 //   - /approval for PermissionRequest, which blocks until the user decides and
 //     returns the decision so the hook script can hand it back to Codex.
 type httpSource struct {
+	reserved net.Listener
+	tasks    http.Handler
 	deck     http.Handler
 	token    string
 	active   chan struct{}
@@ -62,6 +65,14 @@ func NewDeckSource(port int, approver Approver, page http.Handler) Source {
 	h.deck = page
 	return h
 }
+
+// NewReservedSource keeps ownership of the bound socket through startup.
+func NewReservedSource(ln net.Listener, approver Approver, page, tasks http.Handler) Source {
+	h := NewDeckSource(ln.Addr().(*net.TCPAddr).Port, approver, page).(*httpSource)
+	h.reserved = ln
+	h.tasks = tasks
+	return h
+}
 func (h *httpSource) Events() <-chan event.Event { return h.out }
 
 func (h *httpSource) Start(ctx context.Context) {
@@ -71,7 +82,11 @@ func (h *httpSource) Start(ctx context.Context) {
 }
 func (h *httpSource) StartChecked(ctx context.Context) error {
 	// Reserve the port before changing credentials used by an existing instance.
-	ln, err := net.Listen("tcp", h.addr)
+	ln := h.reserved
+	var err error
+	if ln == nil {
+		ln, err = net.Listen("tcp", h.addr)
+	}
 	if err != nil {
 		close(h.out)
 		close(h.done)
@@ -99,6 +114,9 @@ func (h *httpSource) StartChecked(ctx context.Context) error {
 	h.active = make(chan struct{}, 16)
 
 	mux := http.NewServeMux()
+	if h.tasks != nil {
+		mux.Handle("/tasks", h.tasks)
+	}
 	mux.HandleFunc("/hook", h.handleHook)
 	mux.HandleFunc("/approval", h.handleApproval)
 	h.server = &http.Server{Addr: h.addr, Handler: h.routes(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Minute, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
@@ -249,6 +267,8 @@ func (h *httpSource) protect(next http.Handler) http.Handler {
 // hookPayload is the JSON Codex sends to a command hook on stdin (which our
 // hook script forwards to us verbatim). Only the fields we use are declared.
 type hookPayload struct {
+	Cwd           string `json:"cwd"`
+	Category      string `json:"task_type"`
 	Agent         string `json:"agent"`
 	SessionID     string `json:"session_id"`
 	TurnID        string `json:"turn_id"`
@@ -274,6 +294,13 @@ func parseHookPayload(data []byte) (event.Event, bool) {
 		Timestamp: time.Now(),
 	}
 
+	if p.Cwd != "" && len(p.Cwd) < 4096 && review.Clean(p.Cwd, 4096) && !strings.ContainsAny(p.Cwd, "\n\t") {
+		ev.Project = filepath.Base(filepath.Clean(p.Cwd))
+	}
+	switch p.Category {
+	case "build", "test", "edit", "research", "review", "run", "acp":
+		ev.Category = p.Category
+	}
 	switch p.HookEventName {
 	case "waiting", "resolved":
 		if p.Agent == "" || p.SessionID == "" {
@@ -283,6 +310,12 @@ func parseHookPayload(data []byte) (event.Event, bool) {
 		if p.HookEventName == "resolved" {
 			ev.Kind = event.PermissionResolved
 		}
+		return ev, true
+	case "ready":
+		if !agents.HasACP(p.Agent) || p.SessionID == "" {
+			return event.Event{}, false
+		}
+		ev.Kind = event.AgentReady
 		return ev, true
 	case "heartbeat":
 		if p.SessionID == "" {

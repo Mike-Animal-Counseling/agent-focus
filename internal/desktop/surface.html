@@ -1,0 +1,79 @@
+<!doctype html><html><head><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;style-src 'unsafe-inline';script-src 'nonce-__KEY__'"><style>
+*{box-sizing:border-box}body{margin:0;color:#211d39;background:#f8f8fc;font:14px/1.5 'Segoe UI','Microsoft YaHei',sans-serif;height:100vh;display:flex;flex-direction:column;--violet:#6446d8;--dim:#696580;--edge:#e4e3ef}header,footer,.line,.item,nav,.actions{display:flex;align-items:center;gap:12px}header{background:radial-gradient(ellipse at 90% 120%,#5938b1,transparent 70%),#211947;color:white;padding:19px 22px;position:relative;overflow:hidden;flex:none}header:after{content:'';position:absolute;right:-28px;top:-180px;width:245px;height:280px;transform:rotate(48deg);border-radius:48%;border:1px solid #c8acff38;box-shadow:0 0 0 17px #b59eff0b,0 0 0 35px #b59eff0b,0 0 0 55px #b59eff0b;pointer-events:none}
+h1,h2,p{margin:0}h1{font-size:21px;letter-spacing:-.5px}h2{font-size:16px}small,.sub,footer{font-size:12px;color:var(--dim)}header small{color:#cdc2f8;font-weight:600}header .num{font-size:26px;letter-spacing:-1px}.grow{flex:1;min-width:0}.mono,time,pre{font-family:'Cascadia Mono',Consolas,monospace}time{font-weight:600}.logo{height:40px;width:40px;flex:none;display:grid;place-items:center;background:white;border-radius:12px;border:1px solid #e6e3f1;color:var(--violet);font-weight:700}.logo img{width:25px;height:25px;object-fit:contain}nav{padding:0 20px;background:white;border-bottom:1px solid var(--edge);flex:none}button{font:inherit;font-weight:600;color:var(--violet);border:1px solid #ded9ef;background:white;cursor:pointer;border-radius:10px;padding:9px 16px}button:hover{background:#efebff}button:focus-visible{outline:3px solid #ab98ff;outline-offset:2px}button:active{transform:translateY(1px)}button:disabled{opacity:.45;cursor:default}nav button{padding:13px 0;border:0;border-radius:0;border-bottom:3px solid transparent;color:var(--dim);margin-right:9px;font-size:13px}nav .on{color:var(--violet);border-color:currentColor}main{overflow:auto;flex:1;min-height:95px}.item{padding:16px 20px;border-bottom:1px solid var(--edge);background:white}.item:hover{background:#fcfbff}.item button{padding:6px 10px;font-size:16px}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pill{font-size:12px;font-weight:600;border-radius:6px;background:#e4f7f2;color:#097458;padding:3px 7px;display:inline-block}.amber{background:#fff0d9;color:#994706}.quiet{background:#efedf7;color:#645d80}.bad{background:#ffe8ee;color:#a92b4a}.right{text-align:right}.sub{margin-top:3px}footer{padding:13px 20px;border-top:1px solid var(--edge);flex-wrap:wrap}footer button{font-size:13px;padding:6px 14px}.empty{text-align:center;padding:48px 18px;color:var(--dim)}.empty b{display:block;color:#29234c;font-size:16px;margin-bottom:6px}.mark{width:41px;height:41px;border-radius:14px;display:grid;place-items:center;background:#ffffff15;border:1px solid #ffffff29}.mark svg{width:28px}.bars{height:42px;position:relative;display:flex;align-items:flex-end;gap:3px}.bars i{width:4px;border-radius:4px;background:#aa95ff}
+.review{padding:18px 24px 0;display:flex;flex-direction:column;min-height:170px;flex:1;gap:11px}.review .line{flex-wrap:wrap;gap:8px}.review .sub{margin:0;overflow-wrap:anywhere}.box{background:white;border:1px solid #dedceb;border-radius:13px;overflow:auto;flex:1;min-height:85px;box-shadow:0 3px 9px #36285906}.box pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.65;margin:0;padding:14px 17px;tab-size:4;user-select:text}.box h2{font:600 12px 'Segoe UI';padding:9px 17px;background:#f1f0f8;color:#605881}.minus{background:#fff0f3;color:#922346;border-left:3px solid #dc6383}.plus{background:#ebfbf3;color:#106040;border-left:3px solid #35a581}.actions{padding:16px 24px;flex-wrap:wrap}.allow{background:var(--violet);color:white;border-color:transparent}.allow:hover{background:#5134bf}.deny{color:#b22547;border-color:#ebcbd5}.deny:hover{background:#ffebf1}.count{font-size:19px;color:#fff}.track{height:3px;background:#dcd4ff}.track div{height:100%;background:#9275fb}.hint{max-height:62px;overflow:auto;color:#625877;font-size:13px}.tool{overflow-wrap:anywhere}.danger{color:#aa390e;font-weight:600}@media(max-width:420px){.bars,.mark{display:none}.item{gap:7px;padding:12px}.actions{padding:12px;gap:7px}button{padding:8px}.review{padding:12px}.logo{width:32px;height:32px}}@media(max-height:400px){header{padding:8px 15px}.review{flex:auto;min-height:280px}body{overflow:auto}}
+</style></head><body><script nonce="__KEY__">
+'use strict'
+const data=__DATA__,q=data.review,b=document.body,lang=['zh-CN','zh-TW','en','ja'].indexOf(data.lang),t=s=>s.split('|')[lang]||s.split('|')[2]
+document.documentElement.lang=data.lang
+const call=(action,id=0)=>window.surfaceAction('__KEY__',action,id)
+function el(p,tag,cls='',value=''){const n=document.createElement(tag);n.className=cls;n.textContent=value;p.append(n);return n}
+function btn(p,s,fn,cls=''){const n=el(p,'button',cls,s);n.onclick=e=>{if(e.isTrusted)fn()};return n}
+function logo(p,id,name){let n=el(p,'div','logo');if(data.logos[id]){let i=el(n,'img');i.src=data.logos[id];i.alt=''}else n.textContent=name.slice(0,2)}
+function clock(s){return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+let head=el(b,'header')
+if(q){
+ logo(head,data.brand,q.Agent)
+ let title=el(head,'div','grow')
+ el(title,'small','',t('授权确认|授權確認|Permission request|権限の確認')+'   /   '+q.Transport.toUpperCase()+'   ·   #'+q.Position)
+ el(title,'h1','cut',q.Agent).title=q.Agent
+ let time=el(head,'time','count')
+ let bar=el(el(b,'div','track'),'div')
+ let main=el(b,'section','review'),line=el(main,'div','line')
+ el(line,'h2','tool',q.Tool)
+ const file=/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(q.Tool),mcp=q.Tool.startsWith('mcp__')
+ el(line,'span','pill quiet',file?t('文件变更|檔案變更|File change|ファイル変更'):mcp?'MCP':t('工具调用|工具呼叫|Tool call|ツール実行'))
+ if(q.Workspace)el(main,'div','sub mono',q.Workspace)
+ const risk=/\b(rm|del|rmdir|remove-item|drop|truncate|sudo|invoke-expression|iex|format|chmod)\b|--force|reset --hard/i.test(q.Command)
+ el(main,'p','hint'+(risk?' danger':''),risk?t('可能涉及删除、提权或覆盖，请核对完整操作。|可能涉及刪除、提權或覆寫，請核對完整操作。|Check for deletion, elevated privileges or destructive changes.|削除、権限昇格、上書きの可能性があります。'):file?t('检查目标路径和所有改动后再授权。|檢查目標路徑及所有變更後再授權。|Check the target path and every change before allowing.|対象パスと変更内容を確認してください。'):t('请核对工具来源和参数，防止泄露敏感数据。|請核對工具來源與參數，防止洩漏敏感資料。|Check the tool and arguments for sensitive data.|ツールと引数に機密情報がないか確認してください。'))
+ const box=el(main,'div','box');box.tabIndex=0
+ const parts=q.Command.split(/\n(?=(?:old_string|new_string|content|replace_all|cell_id|cell_type|edit_mode|new_source):\n│ )/)
+ if(file&&parts.length>1){for(const part of parts){let [key,...lines]=part.split('\n');el(box,'h2','',key);el(box,'pre',key==='old_string:'?'minus':['new_string:','content:','new_source:'].includes(key)?'plus':'',lines.join('\n'))}}
+ else el(box,'pre','',q.Command)
+ el(main,'small','',t('跳过或超时将交还原助手处理。|跳過或逾時將交還原助手處理。|Skip or timeout returns control to the agent.|スキップや時間切れの場合は元のアプリに戻ります。'))
+ let actions=el(b,'div','actions'),done=false
+ function decide(a){if(done)return;done=true;call(Date.now()>=q.Expires?'skip':a)}
+ let skip=btn(actions,t('跳过|跳過|Skip|スキップ')+' Esc',()=>decide('skip'))
+ el(actions,'div','grow')
+ btn(actions,t('拒绝|拒絕|Deny|拒否'),()=>decide('deny'),'deny')
+ if(q.Mode==='decide')btn(actions,t('允许一次|允許一次|Allow once|今回のみ許可'),()=>decide('allow'),'allow')
+ skip.focus()
+ document.onkeydown=e=>{if(e.key==='Escape')decide('skip')}
+ function tick(){let s=Math.max(0,Math.ceil((q.Expires-Date.now())/1000));time.textContent=clock(s);bar.style.width=Math.min(100,s/90*100)+'%';if(!s)decide('skip')}
+ tick();setInterval(tick,500)
+}else{
+ let mark=el(head,'div','mark')
+ mark.innerHTML='<svg viewBox="0 0 32 32"><g transform="skewX(-20)" fill="#986eff"><rect x="10" y="10" width="7" height="19" rx="2"/><rect x="16" y="6" width="7" height="20" rx="2" fill="#c2acff"/><rect x="22" y="2" width="7" height="20" rx="2" fill="white"/></g></svg>'
+ let title=el(head,'div','grow');el(title,'small','','AgentFocus');el(title,'h1','',t('任务中心|任務中心|Task center|タスクセンター'))
+ let bars=el(head,'div','bars');bars.title=t('近一分钟的并发任务数|近一分鐘的並行任務數|Concurrent tasks over the last minute|直近1分の並行タスク')
+ let nav=el(b,'nav'),recent=false,live=btn(nav,'',()=>{recent=false;render()}),past=btn(nav,'',()=>{recent=true;render()}),status=el(nav,'span','grow right sub')
+ let main=el(b,'main'),foot=el(b,'footer'),info=el(foot,'span','grow')
+ btn(foot,t('关闭|關閉|Close|閉じる'),()=>call('close'))
+ let state,last=''
+ function render(){
+ if(!state)return
+ const rows=state.Rows.filter(r=>(r.State==='running')!==recent)
+ live.textContent=t('运行中|執行中|Active|実行中')+'  '+state.Active
+ past.textContent=t('最近|最近|Recent|履歴')+'  '+(state.Rows.length-state.Active)
+ live.className=recent?'':'on';past.className=recent?'on':''
+ status.textContent=state.Pending?state.Pending+' '+t('待授权|待授權|pending|承認待ち'):state.Quiet?t('勿扰|勿擾|Quiet|通知停止'):state.Enabled?t('实时|即時|Live|接続中'):t('已暂停|已暫停|Paused|一時停止')
+ bars.replaceChildren()
+ for(let i=29;i>=0;i--){let at=Date.now()-2000*i,n=state.Rows.filter(r=>r.Started<=at&&(r.State==='running'||r.Started+r.Elapsed*1000>=at)).length
+ let x=el(bars,'i');x.style.height=(4+Math.min(n,6)*6)+'px';x.style.background=i===0?'#71f5cb':n?'linear-gradient(#cab8ff,#9577ff)':'#ffffff38'}
+ info.textContent=(state.Recovered?t('已恢复 · |已恢復 · |Recovered · |復旧 · '):'')+(state.Port===state.Preferred?'Local ':t('备用端口 |備用連接埠 |Fallback port |代替ポート '))+state.Port
+ const key=JSON.stringify([recent,rows.map(r=>[r.ID,r.CanReturn,r.Waiting,r.State])])
+ if(last!==key){last=key;main.replaceChildren()
+ if(!rows.length){let empty=el(main,'div','empty');el(empty,'b','',recent?t('暂无记录|暫無紀錄|No recent tasks|履歴なし'):t('等待下一条指令|等待下一條指令|Ready for your next prompt|次の指示を待っています'));el(empty,'p','',t('仅显示本次启动后的任务|僅顯示本次啟動後的任務|Only tasks from this session appear here.|このセッションのタスクのみ表示します。'))}
+ for(const r of rows){
+ let item=el(main,'div','item');logo(item,r.Brand,r.Agent)
+ const a=el(item,'div','grow');el(a,'b','',r.Agent);let label=el(a,'div','sub cut',[r.Project,r.Category,'#'+r.ID].filter(Boolean).join(' · '));label.title=label.textContent
+ let c=el(item,'div','right');el(c,'div',r.Waiting?'pill amber':r.State==='failed'?'pill bad':recent?'pill quiet':'pill',r.Waiting?t('待授权|待授權|Review|確認待ち'):r.State==='failed'?t('失败|失敗|Failed|失敗'):recent?t('已结束|已結束|Finished|終了'):t('运行中|執行中|Running|実行中'))
+ el(c,'div','sub mono')
+ let go=btn(item,'↗',async()=>{if(!await call('focus',r.ID))info.textContent=t('窗口不可用|視窗不可用|Window unavailable|ウィンドウなし')})
+ go.disabled=!r.CanReturn;go.title=r.CanReturn?t('返回窗口|返回視窗|Return to window|戻る'):t('未识别窗口|未識別視窗|Window not identified|不明なウィンドウ');go.setAttribute('aria-label',go.title+' '+r.Agent)
+ }}
+ main.querySelectorAll('.right .mono').forEach((x,i)=>{let r=rows[i];x.textContent=clock(r.Elapsed)+(r.Remaining>0?'  ·  ~'+clock(r.Remaining):'');x.title=r.Remaining?t('预计剩余|預計剩餘|Estimated remaining|残り時間')+' · n='+r.Samples:''})
+ }
+ async function poll(){try{state=await call('state');if(!state)throw Error();render()}catch{state=null;status.textContent='';bars.replaceChildren();main.replaceChildren();last='';info.textContent=t('托盘未连接|托盤未連接|Tray offline|未接続')}finally{setTimeout(poll,1000)}}poll()
+}
+</script></body></html>

@@ -1,4 +1,6 @@
-# AgentFocus 0.6.0 · Windows preview
+# AgentFocus · Windows preview
+
+See [0.8.0 development preview](v0.8.0-preview.md) for the task center, review, focus and removal guide.
 
 This build is unsigned. Automatic updates and manual update installation are disabled. The current public release remains separate.
 
@@ -22,7 +24,7 @@ For a local demo, run these PowerShell commands from the application directory w
 
 The tray uses %APPDATA%\AgentFocus. The per-user installation lives in %LOCALAPPDATA%\Programs\AgentFocus. The deck uses a separate WebView2 profile. Browser mode and different hook ports have independent storage. To continue an older browser save, use the original browser profile and port. Version 1 checkpoints upgrade on resume using the remaining time, score and scene where available. New saves include 3D state or a bounded game input replay. Text drafts are excluded. High-frequency games can fall back to score and time after 18,000 recorded events. Replay may vary with timing and viewport.
 
-CPU and RAM describe the tray when launched from its menu. The cache figure covers the native deck's Cache, Code Cache and GPUCache folders. Cleanup skips linked paths and locked files and targets entries older than seven days. A check runs when the deck opens above 256 MiB. Task expiry defaults to 120 minutes without a lifecycle signal. Expiry clears stale activity without forcing a foreground switch. Generic adapters can send heartbeats for long jobs.
+CPU and RAM describe the tray when launched from its menu. The cache figure covers the native deck, settings and review profiles’ Cache, Code Cache and GPUCache folders. Cleanup skips linked paths and locked files and targets entries older than seven days. A check runs when the deck opens above 256 MiB. Task expiry defaults to 120 minutes without a lifecycle signal. Expiry clears stale activity without forcing a foreground switch. Generic adapters can send heartbeats for long jobs.
 
 ## Maintainers
 

@@ -166,7 +166,7 @@ function onActivity(a){
   sessionGeneration=a.generation
   if(!timer&&phase==='home'){
    const left=Math.max(0,...Object.values(a.agents||{}).map(v=>v.seconds))
-   const recommended=[30,60,180].includes(a.limit)?a.limit:left<60?30:left<120?60:left<180?120:180
+   const recommended=[30,60,180].includes(a.limit)?a.limit:!left?60:left<60?30:left<120?60:left<180?120:180
    $('autoLimit').hidden=recommended!==120
    document.querySelector('#limits [data-n="'+recommended+'"]')?.click()
   }
@@ -191,7 +191,7 @@ function dashboard(){
  for(const [name,a] of statusLines()){
   const row=node('div',host,'statRow')
   node('b',row,'',name)
-  node('span',row,'',a.active?t('tasks',a.active)+' · '+u('remain')+' ≈ '+a.seconds+'s':a.failed?u('fail'):u('idle'))
+  node('span',row,'',a.active?t('tasks',a.active)+' · '+(a.seconds?u('remain')+' ≈ '+a.seconds+'s':'◷ '+(a.elapsed||0)+'s'):a.failed?u('fail'):u('idle'))
   node('small',row,'',u('wins')+' '+(a.completed||0)+(a.active?' · '+(a.samples?u('samples')+' '+a.samples:u('initial')):''))
  }
 }

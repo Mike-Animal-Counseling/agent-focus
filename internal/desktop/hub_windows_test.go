@@ -143,3 +143,54 @@ func TestCodexReviewPath(t *testing.T) {
 		t.Fatal("quoted path")
 	}
 }
+
+func TestNoUnrelatedConfigRewrite(t *testing.T) {
+	h := t.TempDir()
+	for _, env := range []string{"APPDATA", "LOCALAPPDATA", "USERPROFILE"} {
+		t.Setenv(env, h)
+	}
+	t.Setenv("CODEX_HOME", filepath.Join(h, ".codex"))
+	exe := filepath.Join(h, "AgentFocus.exe")
+	p := Read()
+	p.Language = "en"
+	for _, a := range []string{"codex", "claude", "gemini"} {
+		p.Connect[a] = true
+	}
+	if err := save(h, exe, "", p, nil); err != nil {
+		t.Fatal(err)
+	}
+	originals := map[string][]byte{}
+	for id := range p.Connect {
+		f := target(h, id)
+		data, e := os.ReadFile(f)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if id == "codex" {
+			data = append(data, []byte("\n[user]\nother = true\n")...)
+		} else {
+			var buf bytes.Buffer
+			if err := json.Indent(&buf, data, "", "    "); err != nil {
+				t.Fatal(err)
+			}
+			data = append([]byte{239, 187, 191}, buf.Bytes()...)
+		}
+		originals[f] = data
+		if err := os.WriteFile(f, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		p.LowPower = !p.LowPower
+		if err := save(h, exe, "", p, p.Connect); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, before := range originals {
+		after, err := os.ReadFile(path)
+		backups, _ := filepath.Glob(path + ".agentfocus-*.bak")
+		if err != nil || !bytes.Equal(before, after) || len(backups) != 0 {
+			t.Error("unrelated rewrite", filepath.Base(path))
+		}
+	}
+}
